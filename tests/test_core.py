@@ -100,10 +100,14 @@ def test_different_people_similar_need_are_separate(src):
     assert st["new"] == 2
 
 
-def test_unknown_date_kept_separately(src):
-    st = ingest([item("Busco jardinero para cortar el césped en El Campello", "https://x/j", when=None)], src)
+def test_unknown_date_rejected_and_date_from_text(src):
+    st = ingest([item("Busco jardinero para cortar el césped en El Campello", "https://x/j", when=None),
+                 item("SE BUSCA LIMPIADORA Alicante, persona responsable. Hace 28 horas", "https://www.milanuncios.com/servicio-domestico/se-busca-limpiadora-1.htm", when=None, author="A"),
+                 item("SE NECESITA CUIDADORA en Elche. Hace 20 días", "https://www.milanuncios.com/servicio-domestico/cuidadora-2.htm", when=None, author="B"),
+                 item("Busco pintor para mi piso en Alicante", "https://www.milanuncios.com/anuncios-en-alicante/?s=busco%20pintor", author="C")], src)
     assert st["new"] == 1
-    assert db.one("SELECT date_certainty FROM opportunities")["date_certainty"] == "desconhecida"
+    reasons = {r["reason"] for r in db.query("SELECT reason FROM discards")}
+    assert {"data_desconhecida", "antiga", "sem_link_direto"} <= reasons
 
 
 def test_initial_phase_accepts_three_days(src):

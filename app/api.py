@@ -13,7 +13,7 @@ from . import auth, automation, db
 from .connectors import REGISTRY
 from .dates import freshness, start_of_day_utc
 from .engine import ENGINE, delete_opportunity, discover_sources, ingest, run_source
-from .pipeline import DISCARD_REASONS
+from .pipeline import DISCARD_REASONS, has_direct_link
 
 COOKIE = "sv_session"
 
@@ -262,11 +262,19 @@ async def reclassify(request):
         for o in db.query("SELECT * FROM opportunities"):
             c = classify(o["title"], o["text"])
             ok = c["category_slug"] and c["intent"] in (per.get(c["category_slug"]) or acc)
+            reason = None
             if not ok:
+                reason = c["intent"] if c["category_slug"] else "fora_das_categorias"
+            elif not db.get_setting("accept_unknown_dates", False) and (o["date_certainty"] == "desconhecida" or not o["published_at"]):
+                reason = "data_desconhecida"
+            elif o["published_at"] and o["published_at"] < start_of_day_utc(int(db.get_setting("initial_days", 3)) - 1).isoformat():
+                reason = "antiga"
+            elif not has_direct_link({"url": o["url"]}):
+                reason = "sem_link_direto"
+            if reason:
                 db.insert("discards", {"source_id": o["source_id"], "platform": o["platform"], "url": o["url"],
                                        "title": o["title"], "excerpt": (o["text"] or "")[:600],
-                                       "reason": c["intent"] if c["category_slug"] else "fora_das_categorias",
-                                       "detail": "reclassificação", "at": db.now_iso()})
+                                       "reason": reason, "detail": "reclassificação", "at": db.now_iso()})
                 delete_opportunity(o["id"])
                 moved += 1
             elif c["category_slug"] != o["category_slug"] or c["intent"] != o["intent"]:
@@ -579,6 +587,7 @@ async def ext_ingest(request):
         return J({"error": "fonte desativada no painel"}, 409)
     for it in items:
         it.setdefault("platform", platform)
+        it["_page"] = b.get("page")
     run_id = db.insert("search_runs", {"source_id": src["id"], "started_at": db.now_iso(), "status": "rodando",
                                        "phase": db.get_setting("phase")})
     st = await run_in_threadpool(ingest, items, src)

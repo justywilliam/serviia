@@ -1,6 +1,7 @@
 """Pipeline de cada publicação capturada:
 limpeza → identificação (id/URL) → data e atualidade → classificação → deduplicação → gravação/descarte.
 Nada é excluído silenciosamente: todo descarte vai para a tabela 'discards' com o motivo."""
+import re
 from datetime import datetime, timedelta, timezone
 
 from . import classifier, db
@@ -20,7 +21,29 @@ DISCARD_REASONS = {
     "indefinido": "Intenção de contratação não identificada",
     "baixa_confianca": "Confiança abaixo do mínimo",
     "duplicada": "Duplicada — fundida em outra oportunidade",
+    "sem_link_direto": "Sem link direto da publicação",
 }
+
+
+REL_DATE = re.compile(r"\b(hace|ha|faz|há)\s+(\d+|un|una|uma|um)\s+(minutos?|min|horas?|h|d[ií]as?|semanas?|meses|mes)\b"
+                      r"|\b(\d+)\s+(minutes?|hours?|days?|weeks?)\s+ago\b|\b(hoy|ayer|hoje|ontem|today|yesterday)\b", re.I)
+
+
+def date_from_text(text):
+    """Classificados (Milanuncios, Wallapop) trazem a idade no texto: 'Hace 28 horas'."""
+    m = REL_DATE.search(text or "")
+    return m.group(0) if m else None
+
+
+def has_direct_link(item):
+    url = (item.get("url") or "").strip()
+    if not url or url == (item.get("_page") or "").strip():
+        return False
+    if "facebook.com" in url:
+        return bool(re.search(r"/(posts|permalink)/|story_fbid=|/permalink\.php", url))
+    if re.search(r"[?&](s|q|keywords)=|/app/search|/anuncios-en-", url):
+        return False  # página de busca/categoria, não é o anúncio
+    return True
 
 
 class Context:
@@ -145,6 +168,8 @@ def process(ctx, item):
     full = f"{title}\n{text}".strip()
     if len(normalize(full)) < 15:
         return _discard(ctx, item, "sem_informacao")
+    if not has_direct_link(item):
+        return _discard(ctx, item, "sem_link_direto", item.get("url"))
     canon = canonical_url(item.get("url"))
 
     # já conhecida (mesmo post recapturado) → só atualiza se mudou
@@ -159,10 +184,13 @@ def process(ctx, item):
         return "conhecida", existing
 
     # data original
-    pub_dt, cert = parse_date(item.get("published"))
+    raw_date = item.get("published") or date_from_text(full)
+    if raw_date and not item.get("published"):
+        item["published"] = raw_date
+    pub_dt, cert = parse_date(raw_date)
     pub_iso = to_utc_iso(pub_dt)
     if cert == DESCONHECIDA:
-        if not ctx.s.get("accept_unknown_dates", True):
+        if not ctx.s.get("accept_unknown_dates", False):
             return _discard(ctx, item, "data_desconhecida")
     elif pub_dt < ctx.min_date:
         return _discard(ctx, item, "antiga", f"publicada em {pub_iso}; mínimo {to_utc_iso(ctx.min_date)}")
