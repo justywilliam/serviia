@@ -328,6 +328,14 @@ async def reclassify(request):
             elif c["category_slug"] != o["category_slug"] or c["intent"] != o["intent"]:
                 db.update("opportunities", o["id"], {"category_slug": c["category_slug"], "intent": c["intent"],
                                                      "subcategory_slug": c["subcategory_slug"], "updated_at": db.now_iso()})
+        # Home: o que não for aluguel sai (volta a ser lido e vai para o módulo certo)
+        from .home import classify_home
+        _, locs = __import__("app.classifier", fromlist=["x"])._load_taxonomy()
+        for o in db.query("SELECT * FROM opportunities WHERE module='home'"):
+            h = classify_home(o["title"], o["text"], locs)
+            if h["intent"] != "aluga" or not h["category_slug"]:
+                delete_opportunity(o["id"])
+                moved += 1
         # descartes "por classificação" dos últimos dias saem da lista de já-vistos: na próxima leitura
         # o robô reavalia esses posts com as regras novas (os que forem bons entram)
         cut = start_of_day_utc(int(db.get_setting("initial_days", 3)) - 1).isoformat()

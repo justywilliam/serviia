@@ -68,3 +68,13 @@ def test_page_post_with_profile_link_enters(src):
                  {"platform": "facebook", "url": "https://www.facebook.com/groups/12345/", "author_name": "X",
                   "text": "Se alquila habitación en Benalúa 300€ al mes", "published": "1 h"}], src)
     assert st["new"] == 1 and st["to_home"] == 2
+
+
+def test_live_in_caregiver_job_is_not_rental(src):
+    t = ("SE BUSCA CUIDADORA INTERNA EN ALICANTE CAPITAL Buscamos una persona responsable, cariñosa y con experiencia "
+         "en el cuidado de personas mayores. Habitación propia, salario 1.100€ al mes, contrato.")
+    assert C(t)["intent"] != "aluga"
+    st = ingest([{"platform": "facebook", "url": "https://www.facebook.com/groups/9/user/3/", "author_name": "Fam",
+                  "text": t, "published": "1 h"}], src)
+    assert st["new"] == 1
+    assert db.one("SELECT module, category_slug FROM opportunities")["module"] == "servicos"

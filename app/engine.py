@@ -28,14 +28,18 @@ def ingest(items, source, phase=None, module=None):
     for it in items:
         try:
             target = ctx
+            svc_ctx = ctx if ctx.module == "servicos" else ctx_other
+            home_ctx = ctx if ctx.module == "home" else ctx_other
+            c = classifier.classify_rules(it.get("title"), it.get("text"), svc_ctx.cats, svc_ctx.locs)
+            acc = ctx.s.get("accepted_intents", ["procura_profissional", "pedido_orcamento"])
+            is_service = bool(c["category_slug"]) and c["intent"] in acc
             h = classify_home(it.get("title"), it.get("text"), ctx.locs)
-            if h["intent"] == "aluga" and h["category_slug"]:
-                target = ctx if ctx.module == "home" else ctx_other
-            elif ctx.module == "home":
-                c = classifier.classify(it.get("title"), it.get("text"), ctx.cats, ctx.locs)
-                acc = ctx.s.get("accepted_intents", ["procura_profissional", "pedido_orcamento"])
-                if c["category_slug"] and c["intent"] in acc:
-                    target = ctx_other
+            is_rent = h["intent"] == "aluga" and bool(h["category_slug"])
+            # pedido de serviço/vaga vai para Serviços; aluguel (sem cara de serviço) vai para o Home
+            if is_service:
+                target = svc_ctx
+            elif is_rent:
+                target = home_ctx
             if target is not ctx:
                 stats["to_home" if target.module == "home" else "to_services"] += 1
             res, ref = process(target, it)

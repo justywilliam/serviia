@@ -36,6 +36,12 @@ SEASON = re.compile(r"\b(temporada|de temporada|por temporada|por meses|curso es
                     r"hasta junio|media estancia|corta estancia|meses|seasonal|winter let)\b")
 LONG = re.compile(r"\b(larga temporada|larga estancia|long term|todo el ano|anual|indefinido)\b")
 HOLIDAY = NIGHTLY
+# cara de TRABALHO (vaga de interna oferece "habitación" mas não é aluguel)
+JOB = re.compile(r"\b(cuidadora|cuidador|interna|interno|externa|limpiadora|asistenta|empleada|trabajo|empleo|sueldo|salario|"
+                 r"contrato|horario|jornada|curriculum|cv|ninera|canguro|camarero|camarera|cocinera|cocinero|peon|operario|"
+                 r"vaga|emprego|trabalho|job|hiring|salary)\b")
+EXPLICIT_RENT = re.compile(r"\b(se alquila|se alquilan|alquilo|alquilamos|en alquiler|alquiler de (habitacion|piso|apartamento|estudio|casa)|"
+                           r"habitacion (disponible|libre) (en|para)|alugo|aluga se|for rent|to let|room available|se arrienda|arriendo)\b")
 
 ROOM_WORDS = r"(habitaciones|habitacion|hab|dormitorios|dormitorio|dorm|quartos|quarto|bedrooms|bedroom|rooms|room)"
 N_ROOMS = re.compile(r"\b(\d)\s?" + ROOM_WORDS + r"\b")
@@ -111,6 +117,8 @@ def classify_home(title, text, locs, area=None):
         intent = "procura_casa"
     elif nightly:
         intent = "por_noite"
+    elif JOB.search(norm) and not EXPLICIT_RENT.search(norm):
+        intent = "indefinido"   # vaga de trabalho (vai para Serviços), não aluguel
     elif OFFER.search(norm) or (parse_price(full) and re.search(r"\b(habitacion|piso|apartamento|estudio|casa|chalet|quarto|room|flat|cuarto)\b", norm)):
         intent = "aluga"
     else:
