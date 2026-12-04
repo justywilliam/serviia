@@ -165,12 +165,41 @@
       f.src = url; document.body.appendChild(f);
     });
   }
+  // "Não sou robô": o robô NÃO clica. Avisa no título da aba, mostra a verificação e espera a pessoa resolver.
+  function hasCaptcha(doc) {
+    try {
+      if (doc.querySelector('iframe[src*="captcha" i], iframe[src*="recaptcha" i], iframe[src*="hcaptcha" i], iframe[src*="challenges.cloudflare" i], #cf-challenge-running')) return true;
+      const t = (doc.body && doc.body.innerText || "").slice(0, 4000);
+      return /no eres un robot|no soy un robot|not a robot|n[aã]o sou (um )?rob[oô]|verifica(r|ci[oó]n)? que eres humano|confirm you are human|unusual traffic|tr[aá]fico inusual|acceso bloqueado/i.test(t);
+    } catch { return false; }
+  }
+  async function waitHuman(doc, frame) {
+    if (!hasCaptcha(doc)) return true;
+    const oldTitle = document.title;
+    document.title = "⚠️ SERVIIA: CLIQUE EM 'NÃO SOU ROBÔ'";
+    if (frame) frame.style.cssText = "position:fixed;left:0;top:0;width:100vw;height:100vh;border:0;z-index:2147483647;background:#fff";
+    const t0 = Date.now();
+    while (Date.now() - t0 < 15 * 60000 && !window.__serviiaStop) {   // espera até 15 min
+      await sleep(3000);
+      if (!hasCaptcha(doc)) break;
+    }
+    document.title = oldTitle;
+    if (frame) frame.style.cssText = "position:fixed;left:-3000px;top:0;width:1200px;height:900px;border:0;opacity:0;pointer-events:none";
+    await sleep(2500);
+    return !hasCaptcha(doc);
+  }
+
   async function detail(url) {
     const f = await loadFrame(url);
     if (f) {
       try {
-        const doc = f.contentDocument;
+        let doc = f.contentDocument;
         await sleep(rnd(1500, 2500));
+        if (hasCaptcha(doc)) {
+          await waitHuman(doc, f);
+          await sleep(2000);
+          doc = f.contentDocument;    // depois da verificação a página do anúncio recarrega
+        }
         // aceita cookies só do necessário, se aparecer
         [...doc.querySelectorAll("button")].find(b => /^(rechazar|solo necesarias|continuar sin aceptar)/i.test((b.innerText || "").trim()))?.click();
         const btns = [...doc.querySelectorAll('button, a, [role="button"], span')].filter(b => PHONE_BTN.test((b.innerText || b.getAttribute("aria-label") || "").trim()));
@@ -235,6 +264,11 @@
     let dry = 0, oldStreak = 0;
     window.scrollTo(0, 0);
     window.__serviiaStop = false;
+    if (!location.hostname.includes("facebook.com") && hasCaptcha(document)) {
+      await waitHuman(document, null);
+      if (hasCaptcha(document)) return [];
+      await sleep(3000);
+    }
     for (let i = 0; i <= maxRounds; i++) {
       expand(document);
       await sleep(rnd(800, 1400));
