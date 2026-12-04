@@ -175,6 +175,20 @@ async def home_only(request):
 
 
 @need_user
+async def home_clear_nophone(request):
+    """Home: apaga os anúncios que vieram SEM telefone (podem ser achados de novo, agora com o número)."""
+    ids = [r["id"] for r in db.query("SELECT id FROM opportunities WHERE module='home' AND (phone IS NULL OR phone='')")]
+    for i in range(0, len(ids), 500):
+        part = ids[i:i + 500]
+        q = ",".join("?" * len(part))
+        for t in ("opportunity_sources", "opportunity_history"):
+            db.execute(f"DELETE FROM {t} WHERE opportunity_id IN ({q})", part)
+        db.execute(f"DELETE FROM opportunities WHERE id IN ({q})", part)
+    db.log("info", "home", f"{len(ids)} anúncios sem telefone apagados por {request.state.user['username']}")
+    return J({"deleted": len(ids)})
+
+
+@need_user
 async def engine_ctl(request):
     act = request.path_params["action"]
     b = await body(request)
@@ -895,6 +909,7 @@ routes = [
     Route("/api/stats", stats),
     Route("/api/home/summary", home_summary),
     Route("/api/home/only", home_only, methods=["POST"]),
+    Route("/api/home/clear_nophone", home_clear_nophone, methods=["POST"]),
     Route("/api/run_mode", run_mode),
     Route("/api/engine/{action}", engine_ctl, methods=["GET", "POST"]),
     Route("/api/opportunities", opportunities),

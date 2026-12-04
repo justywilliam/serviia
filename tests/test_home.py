@@ -78,3 +78,8 @@ def test_live_in_caregiver_job_is_not_rental(src):
                   "text": t, "published": "1 h"}], src)
     assert st["new"] == 1
     assert db.one("SELECT module, category_slug FROM opportunities")["module"] == "servicos"
+
+
+def test_home_clear_nophone_route_exists():
+    from app import api
+    assert any(getattr(r, "path", "") == "/api/home/clear_nophone" for r in api.routes)

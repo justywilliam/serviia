@@ -38,6 +38,12 @@ $("#onlyHome").onclick = async () => {
   await api("/home/only", {method: "POST", body: {on: true}});
   toast("Pronto: o robô começa em até 1 minuto, só aluguéis (última semana)"); engine();
 };
+$("#clearNoPhone").onclick = async () => {
+  if (!confirm("Apagar TODOS os anúncios do Home que estão sem telefone? Não dá para desfazer (o robô pode achá-los de novo, agora com o número).")) return;
+  const r = await api("/home/clear_nophone", {method: "POST", body: {}});
+  toast(`${r.deleted} anúncios sem telefone apagados`);
+  location.reload();
+};
 $("#backAll").onclick = async () => {
   if (!confirm("Voltar a buscar Serviços + Home?")) return;
   await api("/home/only", {method: "POST", body: {on: false}}); toast("Modo completo ligado"); engine();
