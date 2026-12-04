@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SERVIIA — Coletor",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Lê grupos do Facebook e outros sites no navegador logado e envia oportunidades ao painel SERVIIA.",
   "permissions": ["storage", "alarms", "tabs", "scripting"],
   "host_permissions": ["http://*/*", "https://*/*"],

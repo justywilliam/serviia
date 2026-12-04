@@ -632,6 +632,12 @@ async def ext_config(request):
 
 
 @need_key
+async def ext_status(request):
+    """Consulta rápida antes de cada grupo/busca: a extensão para se o painel pausou ou parou o robô."""
+    return J({"state": db.get_setting("engine_state", "parado")})
+
+
+@need_key
 async def ext_ingest(request):
     b = await body(request)
     items = b.get("items") or []
@@ -755,6 +761,7 @@ routes = [
     Route("/api/extension/events", ext_events),
     Route("/api/ext/config", ext_config),
     Route("/api/ext/ingest", ext_ingest, methods=["POST"]),
+    Route("/api/ext/status", ext_status),
     Route("/api/ext/actions", ext_actions),
     Route("/api/ext/actions/{id:int}", ext_action_result, methods=["POST"]),
     Route("/api/ext/event", ext_event, methods=["POST"]),
