@@ -537,7 +537,14 @@ def _ext_source(platform):
 
 def _ext_tasks(s, pages, groups, fb, advance=False):
     """Lista de tarefas da próxima rodada: 1º sites rápidos, 2º grupos (Alicante antes da região), em rodízio."""
-    tasks = [{"type": "page", "url": u, "name": u, "scroll_rounds": 3} for u in pages]
+    tasks = []
+    if pages:  # buscas de classificados em rodízio
+        k = min(int(s.get("extension_pages_per_cycle", 10)), len(pages))
+        pc = int(s.get("ext_page_cursor") or 0) % len(pages)
+        tasks = [{"type": "page", "url": pages[(pc + i) % len(pages)], "name": pages[(pc + i) % len(pages)],
+                  "scroll_rounds": 2} for i in range(k)]
+        if advance:
+            db.set_setting("ext_page_cursor", (pc + k) % len(pages))
     if groups:
         n = min(int(s.get("extension_groups_per_cycle", 8)), len(groups))
         cur = int(s.get("ext_group_cursor") or 0) % len(groups)
