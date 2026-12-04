@@ -302,6 +302,9 @@ SOURCES = [
 ]
 
 
+FB_GROUPS = [('1801833164332530', 'Trabajo Alicante', 'Alicante'), ('403813377970090', 'Trabajos en Alicante', 'Alicante'), ('1800609933775401', 'Sin trabajo en Alicante (y sin documentos)', 'Alicante'), ('483413056485168', 'Busco trabajo en Alicante', 'Alicante'), ('956340825991088', 'Empleo Alicante', 'Alicante'), ('849302235176881', 'Ofertas De Trabajo Para Alicante', 'Alicante'), ('430898902535631', 'Búsqueda de empleo Alicante capital', 'Alicante'), ('26482789768033538', 'Ofertas y Demandas de Empleo en Alicante', 'Alicante'), ('7371162849615095', 'Ofertas de empleo Alicante', 'Alicante'), ('180436728121862', 'Ofertas de trabajo 24Hs Alicante y Elche', 'Alicante/Elche'), ('2022184765263806', 'Trabajo en Torrevieja', 'Torrevieja'), ('1762085770768243', 'Bolsa Empleo Vega Baja', 'Vega Baja'), ('275992686135911', 'Ofertas de Trabajo Benidorm y Provincia', 'Benidorm'), ('2067302643498586', 'Busca trabajo/trabajador Benidorm, Altea, Calpe', 'Benidorm'), ('1062367637210370', 'Empleo en Ibi y cercanías', 'Ibi'), ('139175639886030', 'Empleo Santa Pola y Gran Alacant', 'Santa Pola'), ('190429971163189', 'Oferta y demanda de empleo Gran Alacant y Santa Pola', 'Santa Pola'), ('1048856912621211', 'Elche Oferta y Demanda', 'Elche'), ('2822319858096398', 'Apoyo entre latinos en Alicante', 'Alicante'), ('1312927320012886', 'Latinos en Alicante y provincia', 'Alicante'), ('argentinosalicante', 'Argentinos en Alicante', 'Alicante'), ('934935086944651', 'Amigos de Alicante', 'Alicante'), ('185092038347338', 'Brasileiros em Alicante', 'Alicante'), ('1515445760272474', 'Brasileiros em Alicante, Elche e Região', 'Alicante/Elche'), ('398908930827210', 'Brasileiros em Elche e região', 'Elche'), ('349928329196038', 'Brasileiros em Torrevieja', 'Torrevieja'), ('alicantemilanuncios', 'Alicante MilAnuncios', 'Alicante'), ('1152257574806642', 'Compra, Venta, Cambio, Regalo (Alicante)', 'Alicante'), ('368684870145529', 'Compro, Vendo, Cambio, Dono en Alicante', 'Alicante'), ('1411186912525892', 'Compra/Venta Foia de Castalla y Alicante', 'Castalla'), ('816658810377716', 'Wallapop Alicante', 'Alicante'), ('345352484072033', 'Compra y vende en Elche y alrededores', 'Elche'), ('833414913399623', 'Santa Pola, Gran Alacant, Arenales, El Altet', 'Santa Pola'), ('2289576501369357', 'Gran Alacant. Santa Pola', 'Santa Pola'), ('237140594443793', 'Elche, Santa Pola, Aspe, Monforte, Novelda y Elda', 'Elche')]
+
+
 def run():
     for k, v in DEFAULT_SETTINGS.items():
         if db.get_setting(k) is None:
@@ -321,3 +324,7 @@ def run():
         if not db.one("SELECT id FROM sources WHERE name=?", (name,)):
             db.insert("sources", {"name": name, "connector": conn, "url": url, "config": cfg,
                                   "active": active, "status": status, "created_at": db.now_iso(), **info})
+    if not db.one("SELECT id FROM fb_groups LIMIT 1"):
+        for gid, name, region in FB_GROUPS:
+            db.insert("fb_groups", {"name": name, "url": f"https://www.facebook.com/groups/{gid}/", "group_id": gid,
+                                    "membership": "terceiro", "region": region, "active": 1, "created_at": db.now_iso()})
