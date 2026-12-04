@@ -725,7 +725,10 @@ async def ext_script(request):
     from . import config
     code = (config.BASE_DIR / "extension" / "extractor.js").read_text(encoding="utf-8")
     import hashlib
-    return J({"version": hashlib.sha1(code.encode()).hexdigest()[:10], "code": code})
+    ver = hashlib.sha1(code.encode()).hexdigest()[:10]
+    db.insert("extension_events", {"api_key_id": request.state.key["id"], "at": db.now_iso(), "kind": "leitor",
+                                   "detail": json.dumps({"version": ver})})
+    return J({"version": ver, "code": code})
 
 
 @need_key
