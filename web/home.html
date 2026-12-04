@@ -10,14 +10,12 @@
 <header class="top">
   <div class="top-in">
     <div class="logo"><span class="logo-mark">S</span><div><b>SERVIIA</b> <span class="logo-sub">Home</span>
-      <div class="tagline">Quartos, estúdios e pisos para alugar · Alicante, Elche e Torrevieja</div></div></div>
+      <div class="tagline">Quartos, estúdios e pisos para alugar · Alicante, Elche e Torrevieja · última semana</div></div></div>
     <div class="engine">
       <span id="eng" class="pill">—</span>
-      <button class="ebtn go" data-eng="start" title="Iniciar / continuar">▶ Iniciar</button>
-      <button class="ebtn" data-eng="pause" title="Pausar e guardar o ponto">⏸ Pausar</button>
-      <button class="ebtn" data-eng="restart" title="Começar a volta do zero">↻ Reiniciar</button>
-      <button class="ebtn stop" data-eng="stop" title="Encerrar (entrega o que já leu)">■ Parar</button>
-      <a class="ebtn ghost" href="/">Painel de serviços ↗</a>
+      <button class="ebtn go" id="onlyHome" title="O robô passa a percorrer só grupos, portais e WhatsApp de aluguel">🔎 Buscar só aluguéis agora</button>
+      <button class="ebtn hidden" id="backAll" title="Volta a buscar Serviços + Home">↩ Voltar ao modo completo</button>
+      <a class="ebtn ghost" href="/">Painel do SERVIIA ↗</a>
     </div>
   </div>
 </header>
@@ -41,7 +39,7 @@
         <div class="search"><span>🔍</span><input id="fq" placeholder="Buscar no texto do anúncio (ex.: amueblado, terraza, chica)…"></div>
         <input id="fmin" type="number" placeholder="Preço mín. €">
         <input id="fmax" type="number" placeholder="Preço máx. €">
-        <select id="ffresh"><option value="recentes">Últimos 3 dias</option><option value="hoje">Só hoje</option><option value="ontem">Ontem</option></select>
+        <select id="ffresh"><option value="semana">Última semana</option><option value="recentes">Últimos 3 dias</option><option value="hoje">Só hoje</option><option value="ontem">Ontem</option></select>
         <select id="ford"><option value="recentes">Mais recentes</option><option value="preco_asc">Menor preço</option><option value="preco_desc">Maior preço</option></select>
         <label class="chk"><input type="checkbox" id="fphone"> Só com telefone</label>
       </div>

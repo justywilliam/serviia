@@ -5,7 +5,7 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const SECTOR_ICON = {"home-quarto": "🛏️", "home-estudio": "🏠", "home-1": "1️⃣", "home-2": "2️⃣", "home-3": "3️⃣", "home-4": "4️⃣", "home-outros": "🏢"};
 const SHORT = {"home-quarto": "Quarto", "home-estudio": "Estúdio", "home-1": "Piso · 1 quarto", "home-2": "Piso · 2 quartos",
   "home-3": "Piso · 3 quartos", "home-4": "Piso · 4+ quartos", "home-outros": "Piso / casa"};
-let F = {category: "", city: "", term: "", freshness: "recentes", order: "recentes", page: 1};
+let F = {category: "", city: "", term: "", freshness: "semana", order: "recentes", page: 1};
 let SUMMARY = null;
 
 function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.remove("hidden"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.add("hidden"), 3000); }
@@ -23,17 +23,25 @@ function ago(iso) {
 }
 const cityOf = loc => (["Elche", "Torrellano", "Arenales del Sol", "La Marina (Elche)"].includes(loc) ? "Elche" : ["Torrevieja", "Los Balcones"].includes(loc) ? "Torrevieja" : "Alicante");
 
-/* ---------- robô ---------- */
+/* ---------- robô: só o botão do teste (os controles ficam no painel do SERVIIA) ---------- */
 async function engine() {
-  try { const s = await api("/engine/status");
-    $("#eng").textContent = {rodando: "🟢 Robô rodando", pausado: "🟡 Robô pausado", parado: "⚪ Robô parado"}[s.state] || s.state; } catch {}
+  try {
+    const m = await api("/run_mode");
+    const only = m.run_modules.length === 1 && m.run_modules[0] === "home";
+    const st = {rodando: "🟢 rodando", pausado: "🟡 pausado", parado: "⚪ parado"}[m.state] || m.state;
+    $("#eng").textContent = only ? `Buscando só aluguéis · ${st}${m.pending ? " · " + m.pending + " tarefas na fila" : ""}` : `Modo completo (Serviços + Home) · ${st}`;
+    $("#onlyHome").classList.toggle("hidden", only && m.state === "rodando");
+    $("#backAll").classList.toggle("hidden", !only);
+  } catch {}
 }
-$$("[data-eng]").forEach(b => b.onclick = async () => {
-  const a = b.dataset.eng;
-  if (a === "stop" && !confirm("Parar o robô? O que já foi lido vai para o painel e a próxima vez começa do zero.")) return;
-  await api("/engine/" + a, {method: "POST", body: {}});
-  toast({start: "Robô iniciado", pause: "Pausado — o Iniciar continua daqui", restart: "Recomeçando do zero", stop: "Parando…"}[a]); engine();
-});
+$("#onlyHome").onclick = async () => {
+  await api("/home/only", {method: "POST", body: {on: true}});
+  toast("Pronto: o robô começa em até 1 minuto, só aluguéis (última semana)"); engine();
+};
+$("#backAll").onclick = async () => {
+  if (!confirm("Voltar a buscar Serviços + Home?")) return;
+  await api("/home/only", {method: "POST", body: {on: false}}); toast("Modo completo ligado"); engine();
+};
 
 /* ---------- menu lateral ---------- */
 function navItem(label, n, on, data) {

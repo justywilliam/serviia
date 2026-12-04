@@ -82,6 +82,8 @@ class Context:
         self.rejected = db.query("SELECT id, text FROM feedback WHERE label='ruim' ORDER BY id DESC LIMIT 500")
 
     def _min_date(self):
+        if self.module == "home":
+            return start_of_day_utc(int(self.s.get("home_days", 7)) - 1)
         hist = int(self.s.get("historical_search_days") or 0)
         if hist > 0:
             return start_of_day_utc(hist - 1)

@@ -161,6 +161,20 @@ async def home_summary(request):
 
 
 @need_user
+async def home_only(request):
+    """Teste: o robô percorre só o Home (aluguéis), já, sem esperar. on=false volta ao normal."""
+    b = await body(request)
+    on = bool(b.get("on", True))
+    db.set_setting("run_modules", ["home"] if on else ["servicos", "home"])
+    db.set_setting("ext_pending", [])
+    if on:  # releitura completa da semana nos grupos de aluguel
+        db.execute("UPDATE fb_groups SET deep_reads=0 WHERE module='home'")
+    ENGINE.start()
+    db.log("info", "motor", "Modo só aluguéis (Home) ligado" if on else "Modo completo (Serviços + Home) ligado")
+    return J({"run_modules": db.get_setting("run_modules"), "state": "rodando"})
+
+
+@need_user
 async def engine_ctl(request):
     act = request.path_params["action"]
     b = await body(request)
@@ -226,6 +240,9 @@ def _opp_filters(p):
         d = {"hoje": 0, "ontem": 1, "2_dias": 2}[fr]
         where.append("published_at>=? AND published_at<? AND date_certainty<>'desconhecida'")
         args += [start_of_day_utc(d).isoformat(), (start_of_day_utc(d) + timedelta(days=1)).isoformat()]
+    elif fr == "semana":
+        where.append("(published_at>=? OR (published_at IS NULL AND discovered_at>=?))")
+        args += [start_of_day_utc(6).isoformat(), start_of_day_utc(6).isoformat()]
     elif fr == "recentes":
         where.append("published_at>=? AND date_certainty<>'desconhecida'")
         args.append(start_of_day_utc(2).isoformat())
@@ -657,7 +674,8 @@ def _ext_tasks(s, pages, groups, fb, advance=False):
             # as primeiras visitas (e quando o grupo ficou parado >1 dia) leem os 3 dias inteiros;
             # depois, relê todos os posts de HOJE a cada visita
             deep = (g.get("deep_reads") or 0) < deep_visits or stale
-            cutoff = start_of_day_utc(days - 1 if deep else 0)
+            gdays = int(s.get("home_days", 7)) if (g.get("module") == "home") else days
+            cutoff = start_of_day_utc(gdays - 1 if deep else 0)
             url = g["url"] or ""
             if "facebook.com/groups/" in url:
                 url = url.split("?")[0] + "?sorting_setting=CHRONOLOGICAL"
@@ -677,6 +695,7 @@ def _ext_tasks(s, pages, groups, fb, advance=False):
 
 
 def _build_tasks(s, advance):
+    mods = s.get("run_modules") or ["servicos", "home"]
     groups = db.query("SELECT id, name, url, membership, region, category_slug, last_read_at, deep_reads, "
                       "COALESCE(module,'servicos') AS module FROM fb_groups WHERE active=1 ORDER BY id")
     # Home primeiro? não: serviços e Home intercalados; dentro de cada um, Alicante capital primeiro
@@ -691,6 +710,9 @@ def _build_tasks(s, advance):
                            "name": "WhatsApp", "groups": cfg["groups"]})
             continue
         pages += [(u, src["module"]) for u in cfg.get("urls", [])]
+    groups = [g for g in groups if g["module"] in mods]
+    pages = [p_ for p_ in pages if p_[1] in mods]
+    wa = [w for w in wa if w["module"] in mods]
     fb = _ext_source("facebook")
     return _ext_tasks(s, pages, groups, fb, advance) + wa
 
@@ -743,6 +765,12 @@ async def ext_script(request):
 async def ext_status(request):
     """Consulta rápida antes de cada grupo/busca: a extensão para se o painel pausou ou parou o robô."""
     return J({"state": db.get_setting("engine_state", "parado")})
+
+
+@need_user
+async def run_mode(request):
+    return J({"run_modules": db.get_setting("run_modules") or ["servicos", "home"],
+              "state": db.get_setting("engine_state"), "pending": len(db.get_setting("ext_pending") or [])})
 
 
 @need_key
@@ -861,6 +889,8 @@ routes = [
     Route("/api/me", me),
     Route("/api/stats", stats),
     Route("/api/home/summary", home_summary),
+    Route("/api/home/only", home_only, methods=["POST"]),
+    Route("/api/run_mode", run_mode),
     Route("/api/engine/{action}", engine_ctl, methods=["GET", "POST"]),
     Route("/api/opportunities", opportunities),
     Route("/api/opportunities.csv", opportunities_csv),

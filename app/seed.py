@@ -42,7 +42,9 @@ DEFAULT_SETTINGS = {
     "automation_enabled": False,
     # intenções aceitas por categoria (sobrepõe accepted_intents), se precisar
     "category_intents": {},
-    "home_accept_unknown_dates": True,   # portais de aluguel: lista ordenada por data, a extensão lê só o topo
+    "home_accept_unknown_dates": True,
+    "home_days": 7,                      # Home: aluguéis da última semana
+    "run_modules": ["servicos", "home"], # o que o robô percorre (o teste "só aluguéis" deixa só ["home"])   # portais de aluguel: lista ordenada por data, a extensão lê só o topo
 }
 
 # slug, nome, pai, palavras-chave (ES/PT/EN/VAL), frases implícitas, termos negativos

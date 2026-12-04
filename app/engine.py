@@ -175,7 +175,9 @@ class Engine:
     def cycle(self):
         s = db.all_settings()
         srcs = db.query("SELECT * FROM sources WHERE active=1")
-        pull = [x for x in srcs if x["connector"] in REGISTRY and not REGISTRY[x["connector"]].push_only]
+        mods = s.get("run_modules") or ["servicos", "home"]
+        pull = [x for x in srcs if x["connector"] in REGISTRY and not REGISTRY[x["connector"]].push_only
+                and (x.get("module") or "servicos") in mods]
         due = [x for x in pull if self._due(x, int(s.get("default_interval_minutes", 15)))]
         timeout = int(s.get("source_timeout_seconds", 90))
         if due:
