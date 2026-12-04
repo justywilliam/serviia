@@ -505,6 +505,8 @@ def _ext_source(platform):
 async def ext_config(request):
     s = db.all_settings()
     groups = db.query("SELECT id, name, url, membership, region, category_slug FROM fb_groups WHERE active=1 ORDER BY id")
+    # Alicante capital primeiro, depois os pueblos/região
+    groups.sort(key=lambda g: (0 if (g["region"] or "").strip().lower() == "alicante" else 1, g["id"]))
     fb = _ext_source("facebook")
     pages = []
     for src in db.query("SELECT config FROM sources WHERE connector='extension' AND active=1"):

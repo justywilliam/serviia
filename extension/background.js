@@ -72,6 +72,15 @@ async function cycle(force = false) {
   try {
     const conf = await call("/ext/config");
     if (conf.collect_active || force) {
+      // 1º os sites rápidos (cada página é enviada ao painel assim que termina)
+      for (const url of conf.pages || []) {
+        try {
+          const r = await collectPage(url, conf);
+          summary.fetched += r.fetched || 0; summary.new += r.new || 0; summary.merged += r.merged || 0;
+        } catch (e) { summary.errors.push(`${url}: ${e.message}`); await report("error", "Falha ao ler página", url + " " + e.message); }
+        await sleep(rnd(conf.delay_seconds[0], conf.delay_seconds[1]) * 1000);
+      }
+      // 2º os grupos: Alicante capital primeiro, depois a região (cada grupo enviado na hora)
       const groups = conf.groups || [];
       let cursor = st.cursor || 0;
       const n = Math.min(conf.groups_per_cycle || 10, groups.length);
@@ -84,13 +93,6 @@ async function cycle(force = false) {
         await sleep(rnd(conf.delay_seconds[0], conf.delay_seconds[1]) * 1000);
       }
       await save({cursor: groups.length ? (cursor + n) % groups.length : 0});
-      for (const url of conf.pages || []) {
-        try {
-          const r = await collectPage(url, conf);
-          summary.fetched += r.fetched || 0; summary.new += r.new || 0; summary.merged += r.merged || 0;
-        } catch (e) { summary.errors.push(`${url}: ${e.message}`); await report("error", "Falha ao ler página", url + " " + e.message); }
-        await sleep(rnd(conf.delay_seconds[0], conf.delay_seconds[1]) * 1000);
-      }
     }
     await prepareActions();
   } catch (e) {
