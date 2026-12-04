@@ -336,10 +336,6 @@ HOME_PORTAL_URLS = [
     "https://www.idealista.com/alquiler-viviendas/elche-elx-alicante/?ordenado-por=fecha-publicacion-desc",
     "https://www.idealista.com/alquiler-habitacion/torrevieja-alicante/?ordenado-por=fecha-publicacion-desc",
     "https://www.idealista.com/alquiler-viviendas/torrevieja-alicante/?ordenado-por=fecha-publicacion-desc",
-    "https://www.idealista.com/alquiler-habitacion/sant-vicent-del-raspeig-san-vicente-del-raspeig-alicante/?ordenado-por=fecha-publicacion-desc",
-    "https://www.idealista.com/alquiler-viviendas/sant-vicent-del-raspeig-san-vicente-del-raspeig-alicante/?ordenado-por=fecha-publicacion-desc",
-    "https://www.idealista.com/alquiler-habitacion/sant-joan-d-alacant-alicante/?ordenado-por=fecha-publicacion-desc",
-    "https://www.idealista.com/alquiler-viviendas/sant-joan-d-alacant-alicante/?ordenado-por=fecha-publicacion-desc",
     "https://www.idealista.com/alquiler-habitacion/el-campello-alicante/?ordenado-por=fecha-publicacion-desc",
     "https://www.idealista.com/alquiler-viviendas/el-campello-alicante/?ordenado-por=fecha-publicacion-desc",
     "https://www.fotocasa.es/es/alquiler/habitaciones/alicante-alacant/todas-las-zonas/l?sortType=publicationDate",
@@ -364,7 +360,12 @@ HOME_PORTAL_URLS = [
     "https://rentyournest.com/es/ciudades/alicante-alacant/",
 ]
 # URLs antigas que foram trocadas (ex.: Spotahome só quartos) — saem da lista no servidor
-HOME_PORTAL_URLS_OLD = ["https://www.spotahome.com/es/s/alicante/for-rent:rooms"]
+HOME_PORTAL_URLS_OLD = ["https://www.spotahome.com/es/s/alicante/for-rent:rooms",
+                        "https://www.idealista.com/alquiler-habitacion/sant-vicent-del-raspeig-san-vicente-del-raspeig-alicante/?ordenado-por=fecha-publicacion-desc",  # não existe no Idealista
+                        "https://www.idealista.com/alquiler-viviendas/sant-vicent-del-raspeig-san-vicente-del-raspeig-alicante/?ordenado-por=fecha-publicacion-desc",  # não existe no Idealista
+                        "https://www.idealista.com/alquiler-habitacion/sant-joan-d-alacant-alicante/?ordenado-por=fecha-publicacion-desc",  # não existe no Idealista
+                        "https://www.idealista.com/alquiler-viviendas/sant-joan-d-alacant-alicante/?ordenado-por=fecha-publicacion-desc",  # não existe no Idealista
+                        ]
 
 HOME_SOURCES = [
     ("Home — portais de aluguel (extensão)", {"platform": "portais-home", "urls": HOME_PORTAL_URLS},

@@ -264,6 +264,10 @@
     let dry = 0, oldStreak = 0;
     window.scrollTo(0, 0);
     window.__serviiaStop = false;
+    // página que não existe (endereço errado / anúncio apagado): não fica rolando à toa
+    if (!location.hostname.includes("facebook.com") &&
+        /no corresponde a ninguna p[aá]gina|p[aá]gina no encontrada|page not found|no existe|ya no est[aá] disponible|error 404/i.test((document.body && document.body.innerText || "").slice(0, 3000)) &&
+        document.querySelectorAll(SEL.generic).length < 5) return [];
     if (!location.hostname.includes("facebook.com") && hasCaptcha(document)) {
       // a verificação é resolvida numa cópia da página por cima (se a página recarregasse, o robô perderia o fio);
       // liberado o acesso, esta lista é relida na próxima rodada e os anúncios seguintes já abrem normal
