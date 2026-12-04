@@ -442,7 +442,7 @@ const SETTING_LABELS = {
   dedup_window_days: "Janela de deduplicação (dias)", dedup_use_ai: "Usar IA na deduplicação", store_phones: "Guardar telefones públicos",
   retention_days: "Retenção de dados (dias)", search_queries_per_run: "Consultas por execução (buscador)",
   search_engine_freshness: "Atualidade no buscador (d/w)", languages: "Idiomas", score_weights: "Pesos da pontuação",
-  ai_classification: "Classificação (auto / regras / ia)", extension_scroll_rounds: "Extensão: rolagens por grupo",
+  ai_classification: "Classificação (auto / regras / ia)", category_extra_intents: "Categorias que aceitam também quem oferece", extension_scroll_rounds: "Extensão: rolagens por grupo",
   extension_delay_seconds: "Extensão: pausa entre ações [mín, máx] (s)", extension_groups_per_cycle: "Extensão: grupos por ciclo",
   extension_cycle_minutes: "Extensão: intervalo entre ciclos (min)", ui_page_size: "Itens por página", automation_enabled: "Rotinas de automação ligadas",
 };
@@ -452,6 +452,8 @@ VIEWS.settings = async () => {
   const users = ME.role === "admin" ? await api("/users") : [];
   view.innerHTML = `<div class="head"><div><h1>Configurações</h1><p class="muted">Todos os parâmetros operacionais. Durante os testes nada é limite definitivo.</p></div>
     <button class="btn primary" id="saveSet">Salvar</button></div>
+  <div class="card" style="margin-bottom:14px"><h2>Atualização do sistema</h2><p class="muted">Baixa a versão mais nova do GitHub e reinicia o SERVIIA (leva ~30 segundos).</p>
+    <button class="btn primary" id="sysUpd">Atualizar sistema</button> <span id="updOut" class="muted"></span></div>
   <div class="card"><form class="form" id="setForm">${keys.map(k => {
     const v = s[k]; const lab = esc(SETTING_LABELS[k]);
     if (typeof v === "boolean") return `<label>${lab}<select name="${k}" data-t="bool"><option value="1" ${v ? "selected" : ""}>Sim</option><option value="0" ${!v ? "selected" : ""}>Não</option></select></label>`;
@@ -462,6 +464,13 @@ VIEWS.settings = async () => {
   ${ME.role === "admin" ? `<h2 style="margin-top:18px">Usuários do painel</h2>${table([["Usuário", r => esc(r.username)], ["Papel", r => esc(r.role)], ["Último login", r => fmt(r.last_login)],
     ["", r => `<button class="btn sm" data-pw="${r.id}">Trocar senha</button> ${r.id !== ME.id ? `<button class="btn sm danger" data-ud="${r.id}">Remover</button>` : ""}`]], users)}
     <button class="btn" id="addUser" style="margin-top:10px">+ Usuário</button>` : ""}`;
+  $("#sysUpd").onclick = async () => {
+    $("#updOut").textContent = "Atualizando…";
+    try { const r = await api("/system/update", {method: "POST"});
+      $("#updOut").textContent = r.restarting ? "Atualizado! Reiniciando… a página recarrega em 30 s." : (r.ok ? "Já está na versão mais nova." : "Erro: " + r.log);
+      if (r.restarting) setTimeout(() => location.reload(), 30000);
+    } catch (e) { $("#updOut").textContent = "Erro: " + e.message; }
+  };
   $("#saveSet").onclick = async () => {
     const out = {};
     try { $$("#setForm [name]").forEach(el => { const t = el.dataset.t; out[el.name] = t === "bool" ? el.value === "1" : t === "num" ? Number(el.value) : t === "json" ? JSON.parse(el.value) : el.value; }); }

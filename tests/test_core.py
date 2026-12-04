@@ -143,3 +143,12 @@ def test_each_source_has_own_initial_load(src):
     s2 = db.one("SELECT * FROM sources WHERE id=?", (src["id"],))
     st = ingest([item("Busco electricista para cambiar enchufes en Elda", "https://x/r", when="hace 2 días")], s2, phase="continuo")
     assert st["new"] == 0
+
+
+def test_renda_extra_accepts_offers(src):
+    st = ingest([item("Alquilo cuenta de Glovo en Alicante, disponible ya. Interesados WhatsApp 612 000 111", "https://x/g"),
+                 item("Necesito niñera para mis dos hijos por las tardes en San Vicente, tel 699 111 222", "https://x/n")], src)
+    assert st["new"] == 2
+    cats = {r["category_slug"] for r in db.query("SELECT category_slug FROM opportunities")}
+    assert cats == {"renda-extra", "criancas"}
+    assert db.scalar("SELECT COUNT(*) AS n FROM opportunities WHERE phone IS NOT NULL") == 2

@@ -506,6 +506,9 @@ async def ext_config(request):
     s = db.all_settings()
     groups = db.query("SELECT id, name, url, membership, region, category_slug FROM fb_groups WHERE active=1 ORDER BY id")
     fb = _ext_source("facebook")
+    pages = []
+    for src in db.query("SELECT config FROM sources WHERE connector='extension' AND active=1"):
+        pages += (db.jload(src["config"], {}) or {}).get("urls", [])
     return J({"phase": "carga_inicial" if not fb["last_success_at"] else "continuo", "initial_days": s.get("initial_days", 3),
               "scroll_rounds": s.get("extension_scroll_rounds", 8),
               "delay_seconds": s.get("extension_delay_seconds", [4, 9]),
@@ -513,7 +516,7 @@ async def ext_config(request):
               "cycle_minutes": s.get("extension_cycle_minutes", 20),
               "collect_active": bool(fb["active"]) and s.get("engine_state") == "rodando",
               "engine_state": s.get("engine_state"), "groups": groups,
-              "last_success_at": fb["last_success_at"]})
+              "last_success_at": fb["last_success_at"], "pages": pages})
 
 
 @need_key
@@ -579,12 +582,31 @@ async def ext_events(request):
                       "ORDER BY e.id DESC LIMIT 200"))
 
 
+@need_admin
+async def system_update(request):
+    """Baixa a versão mais nova do GitHub e reinicia o serviço (o systemd sobe de novo)."""
+    import os
+    import subprocess
+    import threading
+    from . import config
+    r = subprocess.run(["git", "-C", str(config.BASE_DIR), "pull", "--ff-only"], capture_output=True, text=True, timeout=120)
+    out = (r.stdout + r.stderr).strip()
+    db.log("info" if r.returncode == 0 else "error", "sistema", "Atualização pelo painel", out[:1000])
+    if r.returncode == 0 and "Already up to date" not in out and "Já está atualizado" not in out:
+        subprocess.run([str(config.BASE_DIR / "venv/bin/pip"), "install", "-q", "-r",
+                        str(config.BASE_DIR / "requirements.txt")], timeout=600)
+        threading.Timer(1.5, lambda: os._exit(0)).start()
+        return J({"ok": True, "restarting": True, "log": out})
+    return J({"ok": r.returncode == 0, "restarting": False, "log": out})
+
+
 async def health(request):
     return PlainTextResponse("ok")
 
 
 routes = [
     Route("/health", health),
+    Route("/api/system/update", system_update, methods=["POST"]),
     Route("/api/login", login, methods=["POST"]),
     Route("/api/setup", setup_status),
     Route("/api/setup", setup, methods=["POST"]),

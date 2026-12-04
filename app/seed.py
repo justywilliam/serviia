@@ -34,6 +34,8 @@ DEFAULT_SETTINGS = {
     "extension_cycle_minutes": 20,
     "ui_page_size": 30,
     "automation_enabled": False,
+    # categorias onde também interessa quem OFERECE (ex.: alugo conta Glovo)
+    "category_extra_intents": {"renda-extra": ["oferece_servico", "empresa_anuncia", "indefinido"]},
 }
 
 # slug, nome, pai, palavras-chave (ES/PT/EN/VAL), frases implícitas, termos negativos
@@ -105,6 +107,14 @@ CATEGORIES = [
     ("animais", "Cuidadores de animais", None,
      ["paseador de perros", "pasear a mi perro", "cuidar mi perro", "cuidar a mi gato", "pet sitter",
       "dog walker", "passeador de caes", "cuidar do meu cachorro"], [], ["vendo cachorro", "regalo gatitos"]),
+    ("renda-extra", "Renda extra e trabalho informal", None,
+     ["alquilo cuenta", "alquiler de cuenta", "cuenta glovo", "cuenta de glovo", "cuenta uber eats", "cuenta just eat",
+      "cuenta deliveroo", "cuenta de rider", "alquilo mi cuenta", "rider", "repartidor", "reparto", "pago en mano",
+      "sin papeles", "sin documentos", "sin contrato", "en negro", "trabajo por horas", "por horas", "extras",
+      "se necesita ayudante", "ayudante", "peon", "mozo de almacen", "camarero extra", "dinero extra", "trabajo rapido",
+      "conta glovo", "aluguel de conta", "alugo conta", "conta de entregador", "sem papel", "sem documentos",
+      "trabalho informal", "diaria", "bico", "renda extra", "delivery account", "cash in hand", "side job", "odd jobs"],
+     ["se paga en mano", "pago al dia", "pago diario", "trabajo de un dia", "para hoy mismo", "pagamento na hora"], []),
     ("outros", "Outros serviços", None,
      ["cocinera", "cocinero particular", "planchar", "plancha", "costurera", "arreglos de ropa",
       "informatico", "tecnico informatico", "arreglar ordenador", "passadeira", "costureira",
@@ -250,6 +260,20 @@ SOURCES = [
      dict(content_type="Classificados (demanda)", categories="limpeza, reformas, cuidados", access="Página pública",
           method="Leitura de HTML / extensão", auth_required="Não", api_required="Não", est_cost="Grátis",
           restrictions="Proteção anti-robô forte no servidor; melhor via extensão", features="Título, texto, data, zona")),
+    ("Milanuncios / Wallapop — buscas (extensão)", "extension", "https://www.milanuncios.com",
+     {"platform": "classificados", "urls": [
+        "https://www.milanuncios.com/anuncios-en-alicante/?s=cuenta%20glovo&orden=relevance&fromSearch=1",
+        "https://www.milanuncios.com/anuncios-en-alicante/?s=busco%20limpiadora&orden=relevance&fromSearch=1",
+        "https://www.milanuncios.com/anuncios-en-alicante/?s=necesito%20cuidadora&orden=relevance&fromSearch=1",
+        "https://www.milanuncios.com/anuncios-en-alicante/?s=se%20busca%20ayudante&orden=relevance&fromSearch=1",
+        "https://www.milanuncios.com/anuncios-en-alicante/?s=rider&orden=relevance&fromSearch=1",
+        "https://es.wallapop.com/app/search?keywords=cuenta%20glovo&latitude=38.3452&longitude=-0.4810&distance=40000",
+        "https://es.wallapop.com/app/search?keywords=busco%20limpiadora&latitude=38.3452&longitude=-0.4810&distance=40000",
+        "https://es.wallapop.com/app/search?keywords=rider&latitude=38.3452&longitude=-0.4810&distance=40000"]},
+     1, "em_analise",
+     dict(content_type="Classificados (buscas salvas)", categories="renda extra, limpeza, cuidados", access="Navegador",
+          method="Extensão abre as buscas e lê os anúncios", auth_required="Não", api_required="Não", est_cost="Grátis",
+          restrictions="Edite as URLs de busca na configuração desta fonte", features="Título, texto, link, data")),
     ("Wallapop — serviços", "extension", "https://es.wallapop.com",
      {"platform": "wallapop"}, 0, "em_analise",
      dict(content_type="Anúncios", categories="todas", access="App/Web", method="Extensão", auth_required="Não",
@@ -282,17 +306,18 @@ def run():
     for k, v in DEFAULT_SETTINGS.items():
         if db.get_setting(k) is None:
             db.set_setting(k, v)
-    if not db.one("SELECT id FROM categories LIMIT 1"):
-        for i, (slug, name, parent, kw, phrases, neg) in enumerate(CATEGORIES):
+    for i, (slug, name, parent, kw, phrases, neg) in enumerate(CATEGORIES):
+        if not db.one("SELECT id FROM categories WHERE slug=?", (slug,)):
             db.insert("categories", {"slug": slug, "name": name, "parent_slug": parent, "keywords": kw,
                                      "phrases": phrases, "negative": neg,
-                                     "priority": 10 if slug.startswith("limpeza") else 5, "active": 1})
+                                     "priority": 10 if slug.startswith("limpeza") or slug == "renda-extra" else 5,
+                                     "active": 1})
     if not db.one("SELECT id FROM locations LIMIT 1"):
         for name, kind, parent, aliases in LOCATIONS:
             db.insert("locations", {"name": name, "kind": kind, "parent": parent, "aliases": aliases,
                                     "country": "ES", "province": "Alicante", "active": 1,
                                     "priority": 10 if name == "Alicante" else 5})
-    if not db.one("SELECT id FROM sources LIMIT 1"):
-        for name, conn, url, cfg, active, status, info in SOURCES:
+    for name, conn, url, cfg, active, status, info in SOURCES:
+        if not db.one("SELECT id FROM sources WHERE name=?", (name,)):
             db.insert("sources", {"name": name, "connector": conn, "url": url, "config": cfg,
                                   "active": active, "status": status, "created_at": db.now_iso(), **info})

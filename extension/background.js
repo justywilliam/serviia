@@ -53,6 +53,17 @@ async function collectGroup(g, conf) {
   }
 }
 
+async function collectPage(url, conf) {
+  const tab = await chrome.tabs.create({url, active: false});
+  try {
+    await waitLoad(tab.id); await sleep(rnd(3000, 6000));
+    const items = await runInTab(tab.id, (o) => window.__serviia.collect(o), [{scroll_rounds: 3, delay_seconds: conf.delay_seconds}]) || [];
+    if (!items.length) return {fetched: 0};
+    const platform = new URL(url).hostname.replace(/^(www|es)\./, "");
+    return await call("/ext/ingest", {method: "POST", body: {platform, items, page: url}});
+  } finally { try { await chrome.tabs.remove(tab.id); } catch {} }
+}
+
 async function cycle(force = false) {
   const st = await cfg();
   if (st.running) return;
@@ -73,6 +84,13 @@ async function cycle(force = false) {
         await sleep(rnd(conf.delay_seconds[0], conf.delay_seconds[1]) * 1000);
       }
       await save({cursor: groups.length ? (cursor + n) % groups.length : 0});
+      for (const url of conf.pages || []) {
+        try {
+          const r = await collectPage(url, conf);
+          summary.fetched += r.fetched || 0; summary.new += r.new || 0; summary.merged += r.merged || 0;
+        } catch (e) { summary.errors.push(`${url}: ${e.message}`); await report("error", "Falha ao ler página", url + " " + e.message); }
+        await sleep(rnd(conf.delay_seconds[0], conf.delay_seconds[1]) * 1000);
+      }
     }
     await prepareActions();
   } catch (e) {

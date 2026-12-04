@@ -172,11 +172,12 @@ def process(ctx, item):
                             ctx.cats, ctx.locs)
     if not c["category_slug"]:
         return _discard(ctx, item, "fora_das_categorias")
-    accepted = ctx.s.get("accepted_intents", ["procura_profissional", "pedido_orcamento"])
+    accepted = list(ctx.s.get("accepted_intents", ["procura_profissional", "pedido_orcamento"]))
+    accepted += (ctx.s.get("category_extra_intents") or {}).get(c["category_slug"], [])
     if c["intent"] not in accepted:
         return _discard(ctx, item, c["intent"] if c["intent"] in DISCARD_REASONS else "indefinido",
                         f"intenção={c['intent']} ({c['intent_conf']})")
-    if c["intent_conf"] < float(ctx.s.get("min_intent_confidence", 0.45)):
+    if c["intent"] != "indefinido" and c["intent_conf"] < float(ctx.s.get("min_intent_confidence", 0.45)):
         return _discard(ctx, item, "baixa_confianca", f"{c['intent_conf']}")
 
     phone = c["phones"][0] if (c["phones"] and ctx.s.get("store_phones", True)) else None
