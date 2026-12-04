@@ -211,11 +211,18 @@ async function loadOpps() {
         <div class="meta">${fresh(o.freshness)} ${tag(o.platform || "?", "brand")} ${tag(INTENT[o.intent] || o.intent)}
           ${o.urgency === "alta" ? tag("Urgente", "bad") : ""} ${o.duplicates_count ? tag(`+${o.duplicates_count} fontes`, "info") : ""}
           ${tag(o.status, o.status === "nova" ? "ok" : "")} <span class="muted" style="font-size:12px">publicada ${fmt(o.published_at)} · encontrada ${fmt(o.discovered_at)}${o.author_name ? " · " + esc(o.author_name) : ""}</span></div></div>
-      <div class="score">${o.score ?? "—"}<small>qualidade</small></div></div>`).join("") || `<div class="card muted">Nenhuma oportunidade com esses filtros.</div>`) +
+      <div><div class="score">${o.score ?? "—"}<small>qualidade</small></div>
+        <div class="row" style="margin-top:8px;flex-direction:column;gap:4px"><button class="btn sm" data-fb="ruim" data-oid="${o.id}" title="Não é oportunidade — o robô aprende">👎</button>
+        <button class="btn sm" data-fb="bom" data-oid="${o.id}" title="Boa oportunidade">👍</button></div></div></div>`).join("") || `<div class="card muted">Nenhuma oportunidade com esses filtros.</div>`) +
     `<div class="pager"><button class="btn sm" id="pPrev" ${d.page <= 1 ? "disabled" : ""}>‹</button> ${d.page} / ${pages} <button class="btn sm" id="pNext" ${d.page >= pages ? "disabled" : ""}>›</button></div>`;
   $("#pPrev").onclick = () => { OPPF.page--; loadOpps(); };
   $("#pNext").onclick = () => { OPPF.page++; loadOpps(); };
-  $$(".opp").forEach(el => el.onclick = () => oppDetail(el.dataset.id));
+  $$(".opp").forEach(el => el.onclick = async e => {
+    const b = e.target.closest("[data-fb]");
+    if (b) { e.stopPropagation(); await api(`/opportunities/${b.dataset.oid}/feedback`, {method: "POST", body: {label: b.dataset.fb}});
+      toast(b.dataset.fb === "ruim" ? "Removida. O robô vai barrar parecidas." : "Marcada como boa"); loadOpps(); refreshBadge(); return; }
+    oppDetail(el.dataset.id);
+  });
 }
 async function oppDetail(id) {
   const o = await api("/opportunities/" + id);
@@ -240,8 +247,10 @@ async function oppDetail(id) {
     <h2 style="margin-top:14px">Histórico</h2>${table([["Quando", r => fmt(r.at)], ["Evento", r => esc(r.event)], ["Detalhe", r => esc(r.detail || "")]], o.history)}
     <div class="row" style="margin-top:14px;justify-content:space-between"><div class="row">Status:
       <select id="oStatus" style="width:auto">${OPP_STATUS.map(s => `<option ${s === o.status ? "selected" : ""}>${s}</option>`).join("")}</select></div>
-      <div class="row"><button class="btn danger" id="oDel">Excluir registro</button><button class="btn" onclick="closeModal()">Fechar</button></div></div>`);
+      <div class="row"><button class="btn" id="oBad">👎 Não é oportunidade</button><button class="btn" id="oGood">👍 Boa</button><button class="btn danger" id="oDel">Excluir registro</button><button class="btn" onclick="closeModal()">Fechar</button></div></div>`);
   $("#oStatus").onchange = async e => { await api("/opportunities/" + id, {method: "PATCH", body: {status: e.target.value}}); toast("Status atualizado"); };
+  $("#oBad").onclick = async () => { await api(`/opportunities/${id}/feedback`, {method: "POST", body: {label: "ruim"}}); closeModal(); toast("Removida. O robô vai barrar parecidas."); loadOpps(); };
+  $("#oGood").onclick = async () => { await api(`/opportunities/${id}/feedback`, {method: "POST", body: {label: "bom"}}); closeModal(); toast("Marcada como boa"); loadOpps(); };
   $("#oDel").onclick = async () => { if (confirm("Excluir definitivamente (GDPR)?")) { await api("/opportunities/" + id, {method: "DELETE"}); closeModal(); loadOpps(); } };
   refreshBadge();
 }

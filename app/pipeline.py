@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import classifier, db
 from .dates import DESCONHECIDA, freshness, parse_date, start_of_day_utc, to_utc_iso
-from .textutil import canonical_url, normalize, similarity, text_hash
+from .textutil import canonical_url, learned_similarity, normalize, similarity, text_hash
 
 DISCARD_REASONS = {
     "sem_informacao": "Texto insuficiente para classificar",
@@ -22,6 +22,8 @@ DISCARD_REASONS = {
     "baixa_confianca": "Confiança abaixo do mínimo",
     "duplicada": "Duplicada — fundida em outra oportunidade",
     "sem_link_direto": "Sem link direto da publicação",
+    "parecido_com_rejeitado": "Parecido com algo que você marcou como 'não é oportunidade'",
+    "marcado_pelo_usuario": "Você marcou como 'não é oportunidade'",
 }
 
 
@@ -56,6 +58,7 @@ class Context:
         self.phase = phase or s.get("phase", "carga_inicial")
         self.cats, self.locs = classifier._load_taxonomy()
         self.min_date = self._min_date()
+        self.rejected = db.query("SELECT id, text FROM feedback WHERE label='ruim' ORDER BY id DESC LIMIT 500")
 
     def _min_date(self):
         hist = int(self.s.get("historical_search_days") or 0)
@@ -208,6 +211,11 @@ def process(ctx, item):
     if c["intent"] != "indefinido" and c["intent_conf"] < float(ctx.s.get("min_intent_confidence", 0.45)):
         return _discard(ctx, item, "baixa_confianca", f"{c['intent_conf']}")
 
+    # aprendizado: compara com exemplos que o usuário rejeitou
+    for fb in ctx.rejected:
+        sim = learned_similarity(fb["text"], full)
+        if sim >= float(ctx.s.get("feedback_similarity", 0.6)):
+            return _discard(ctx, item, "parecido_com_rejeitado", f"sim={sim} com exemplo #{fb['id']}")
     phone = c["phones"][0] if (c["phones"] and ctx.s.get("store_phones", True)) else None
     thash = text_hash(full)
     dup, why = find_duplicate(ctx, item, c, thash, phone)

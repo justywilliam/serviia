@@ -30,9 +30,10 @@ DEFAULT_SETTINGS = {
     "ai_classification": "auto",           # auto (usa IA se houver chave) | regras | ia
     "extension_scroll_rounds": 5,
     "extension_delay_seconds": [2.5, 5],
-    "extension_groups_per_cycle": 8,
-    "extension_pages_per_cycle": 10,
-    "extension_cycle_minutes": 15,
+    "extension_groups_per_cycle": 100,
+    "extension_pages_per_cycle": 100,
+    "feedback_similarity": 0.6,
+    "extension_cycle_minutes": 2,
     "ui_page_size": 30,
     "automation_enabled": False,
     # intenções aceitas por categoria (sobrepõe accepted_intents), se precisar

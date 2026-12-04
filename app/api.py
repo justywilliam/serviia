@@ -286,6 +286,28 @@ async def reclassify(request):
 
 
 @need_user
+async def feedback(request):
+    """👎 Não é oportunidade  /  👍 Boa — o robô aprende com isso."""
+    oid = pid(request)
+    b = await body(request)
+    o = db.one("SELECT * FROM opportunities WHERE id=?", (oid,))
+    if not o:
+        return J({"error": "não encontrada"}, 404)
+    label = "bom" if b.get("label") == "bom" else "ruim"
+    db.insert("feedback", {"label": label, "category_slug": o["category_slug"], "title": o["title"],
+                           "text": f"{o['title'] or ''} {o['text'] or ''}".strip(), "url": o["url"], "at": db.now_iso()})
+    if label == "ruim":
+        db.insert("discards", {"source_id": o["source_id"], "platform": o["platform"], "url": o["url"], "title": o["title"],
+                               "excerpt": (o["text"] or "")[:600], "reason": "marcado_pelo_usuario",
+                               "detail": request.state.user["username"], "at": db.now_iso()})
+        delete_opportunity(oid)
+    else:
+        db.update("opportunities", oid, {"status": "vista", "seen": 1})
+    db.log("info", "aprendizado", f"Oportunidade #{oid} marcada como {label}")
+    return J({"ok": True})
+
+
+@need_user
 async def mark_all_seen(request):
     db.execute("UPDATE opportunities SET seen=1 WHERE seen=0")
     return J({"ok": True})
@@ -536,30 +558,40 @@ def _ext_source(platform):
 
 
 def _ext_tasks(s, pages, groups, fb, advance=False):
-    """Lista de tarefas da próxima rodada: 1º sites rápidos, 2º grupos (Alicante antes da região), em rodízio."""
-    tasks = []
-    if pages:  # buscas de classificados em rodízio
+    """Lista da próxima rodada: grupos do Facebook (Alicante primeiro) intercalados com buscas de classificados.
+    Cada item é enviado ao painel assim que termina."""
+    page_tasks = []
+    if pages:
         k = min(int(s.get("extension_pages_per_cycle", 10)), len(pages))
         pc = int(s.get("ext_page_cursor") or 0) % len(pages)
-        tasks = [{"type": "page", "url": pages[(pc + i) % len(pages)], "name": pages[(pc + i) % len(pages)],
-                  "scroll_rounds": 2} for i in range(k)]
+        page_tasks = [{"type": "page", "url": pages[(pc + i) % len(pages)], "name": pages[(pc + i) % len(pages)],
+                       "scroll_rounds": 2} for i in range(k)]
         if advance:
             db.set_setting("ext_page_cursor", (pc + k) % len(pages))
+    group_tasks = []
     if groups:
         n = min(int(s.get("extension_groups_per_cycle", 8)), len(groups))
         cur = int(s.get("ext_group_cursor") or 0) % len(groups)
         chosen = [groups[(cur + i) % len(groups)] for i in range(n)]
-        if advance:  # só avança o rodízio quando é uma rodada de verdade
+        if advance:
             db.set_setting("ext_group_cursor", (cur + n) % len(groups))
         rounds = int(s.get("extension_scroll_rounds", 5))
         if not fb["last_success_at"]:
-            rounds *= 2  # primeira carga: rola mais para pegar hoje, ontem e anteontem
+            rounds *= 2
         for g in chosen:
             url = g["url"] or ""
             if "facebook.com/groups/" in url:
                 url = url.split("?")[0] + "?sorting_setting=CHRONOLOGICAL"
-            tasks.append({"type": "group", "id": g["id"], "name": g["name"], "url": g["url"], "open_url": url,
-                          "region": g["region"], "scroll_rounds": rounds})
+            group_tasks.append({"type": "group", "id": g["id"], "name": g["name"], "url": g["url"], "open_url": url,
+                                "region": g["region"], "scroll_rounds": rounds})
+    # intercala: 2 grupos, 1 busca, 2 grupos, 1 busca...
+    tasks, gi, pi = [], 0, 0
+    while gi < len(group_tasks) or pi < len(page_tasks):
+        for _ in range(2):
+            if gi < len(group_tasks):
+                tasks.append(group_tasks[gi]); gi += 1
+        if pi < len(page_tasks):
+            tasks.append(page_tasks[pi]); pi += 1
     return tasks
 
 
@@ -684,6 +716,7 @@ routes = [
     Route("/api/opportunities.csv", opportunities_csv),
     Route("/api/opportunities/seen", mark_all_seen, methods=["POST"]),
     Route("/api/opportunities/reclassify", reclassify, methods=["POST"]),
+    Route("/api/opportunities/{id:int}/feedback", feedback, methods=["POST"]),
     Route("/api/opportunities/{id:int}", opportunity, methods=["GET", "PATCH", "DELETE"]),
     Route("/api/connectors", connectors),
     Route("/api/sources/{id:int}/run", source_run, methods=["POST"]),

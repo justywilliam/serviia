@@ -41,7 +41,12 @@ P_JOBSEEKER = (r"\b(busco trabajo|busco empleo|estoy buscando trabajo|buscando t
 # fala com o leitor ("¿Buscas a alguien...? ¿Necesitas...?") = anúncio de profissional
 P_ADDRESS = (r"\b(buscas|necesitas|precisas|necesita usted|busca usted|buscan|necesitan|voce precisa|precisa de alguem|"
              r"do you need|are you looking for)\b")
-P_RATE = r"\d+ ?(€|eur|euros)? ?(/|la|por|a la|p) ?(h|hora|horas)\b|\b\d+ ?€\b"
+P_RATE = r"\d+ ?(€|eur|euros)? ?(/|la|por|a la|p) ?(h|hora|horas)\b|\b\d+ ?€"
+# venda de produto / máquina / veículo (preço em destaque, sem pedido de serviço)
+P_SALE = (r"\b(vendo|se vende|vende|a la venta|en venta|precio|oferta|ocasion|seminuevo|segunda mano|nuevo a estrenar|"
+          r"envio disponible|envio gratis|negociable|no negociable|kms|cv|modelo|marca|garantia|estrenar|"
+          r"retroexcavadora|excavadora|maquina|maquinaria|motor|cilindro|toneladas|remolque)\b")
+P_PRICE = r"\d[\d.,]*\s?(€|eur\b|euros\b)"
 P_QUOTE = r"\b(presupuesto|presupuestos|orcamento|orcamentos|quote|quotes|cuanto cobra|cuanto costaria|cuanto me cobrarian|quanto custa|quanto cobra|how much)\b"
 P_OFFER = [
     (r"\b(me ofrezco|ofrezco|se ofrece|nos ofrecemos|ofrecemos|disponible para|disponibilidad para|"
@@ -142,6 +147,8 @@ def detect_intent(norm, raw_text=""):
     quote = re.search(P_QUOTE, norm) is not None
     if done:
         return "contratacao_realizada", 0.75
+    if re.search(P_PRICE, (raw_text or "").lower()) and re.search(P_SALE, norm) and seek < 3:
+        return "publicidade", 0.85
     if re.search(P_JOBSEEKER, norm):
         return ("empresa_anuncia" if business else "oferece_servico"), 0.9
     if re.search(P_ADDRESS, norm) and not re.search(r"\b(se busca|se necesita|necesito|busco a|buscamos)\b", norm):

@@ -97,3 +97,23 @@ def contains_term(norm_text, term):
     if not term:
         return False
     return re.search(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", norm_text) is not None
+
+
+STOP = set("""el la los las un una unos unas de del al a en y o que para por con sin mi mis tu su sus se me te lo le les es son
+este esta estos estas ese esa muy mas pero como hay ya hoy ayer manana semana fin finde dia dias hora horas alguien alguna alguno
+necesito necesitamos busco buscamos buscando se busca necesita hola gracias favor persona chica senora zona cerca alicante elche
+precio euros eur preciso procuro procurando alguem uma um para com sem minha meu the a an and or for with need looking someone
+please hello thanks muy bien todo toda todos tambien""".split())
+
+
+def content_words(text):
+    return {w for w in normalize(text).split() if len(w) > 3 and w not in STOP and not w.isdigit()}
+
+
+def learned_similarity(a, b):
+    """Quanto 'b' se parece com um exemplo 'a' (palavras de conteúdo em comum / menor conjunto)."""
+    wa, wb = content_words(a), content_words(b)
+    common = wa & wb
+    if len(common) < 3 or not wa or not wb:
+        return 0.0
+    return round(len(common) / min(len(wa), len(wb)), 3)

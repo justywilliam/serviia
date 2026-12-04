@@ -210,6 +210,8 @@ CREATE TABLE IF NOT EXISTS automation_actions (
   id {PK}, task_id BIGINT, group_id BIGINT, kind TEXT, text TEXT, mode TEXT,
   status TEXT DEFAULT 'pendente', executed_by TEXT, result TEXT, created_at TEXT, updated_at TEXT);
 CREATE INDEX IF NOT EXISTS ix_act_status ON automation_actions(status);
+CREATE TABLE IF NOT EXISTS feedback (
+  id {PK}, label TEXT, category_slug TEXT, title TEXT, text TEXT, url TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS extension_events (
   id {PK}, api_key_id BIGINT, at TEXT, kind TEXT, detail TEXT);
 """

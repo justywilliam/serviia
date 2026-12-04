@@ -177,9 +177,27 @@ def test_extension_tasks_order_and_rotation():
     groups.sort(key=lambda g: (0 if g["region"] == "Alicante" else 1, g["id"]))
     s = {"extension_groups_per_cycle": 3, "extension_scroll_rounds": 5}
     t = _ext_tasks(s, ["https://milanuncios/x"], groups, fb, advance=True)
-    assert [x["type"] for x in t] == ["page", "group", "group", "group"]
-    assert [x["region"] for x in t[1:]] == ["Alicante", "Alicante", "Elche"]
-    assert "sorting_setting=CHRONOLOGICAL" in t[1]["open_url"]
+    assert [x["type"] for x in t] == ["group", "group", "page", "group"]
+    assert [x["region"] for x in t if x["type"] == "group"] == ["Alicante", "Alicante", "Elche"]
+    assert "sorting_setting=CHRONOLOGICAL" in t[0]["open_url"]
     s["ext_group_cursor"] = db.get_setting("ext_group_cursor")
     t2 = _ext_tasks(s, [], groups, fb)
     assert t2[0]["name"] == "g3"
+
+
+def test_sale_and_learning(src):
+    assert classify_rules("", "MINI RETROEXCAVADORA 4.840 € Multiprovincia MINI EXCAVADORA BAIMSE BM10 MOTOR KOPP 1 CILINDRO jardin")["intent"] == "publicidade"
+    st = ingest([item("Necesito alguien para desbrozar una parcela en Busot este fin de semana", "https://x/p1", author="A")], src)
+    assert st["new"] == 1
+    db.insert("feedback", {"label": "ruim", "text": "Necesito alguien para desbrozar una parcela en Busot este fin de semana", "at": db.now_iso()})
+    st = ingest([item("Necesito alguien para desbrozar una parcela grande en Busot este finde", "https://x/p2", author="Z")], src)
+    assert st["new"] == 0
+    assert db.one("SELECT reason FROM discards ORDER BY id DESC")["reason"] in ("parecido_com_rejeitado", "duplicada")
+
+
+def test_learning_does_not_block_good_requests():
+    from app.textutil import learned_similarity
+    bad = "MINI RETROEXCAVADORA 4.840 € Multiprovincia MINI EXCAVADORA BAIMSE BM10 MOTOR KOPP"
+    assert learned_similarity(bad, "MINI EXCAVADORA 3.900 € BAIMSE BM10 nueva, motor KOPP") >= 0.6
+    rej = "Me ofrezco como limpiadora por horas en Alicante, experiencia y referencias"
+    assert learned_similarity(rej, "Busco limpiadora por horas en Alicante para mi piso") < 0.6
