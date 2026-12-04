@@ -108,17 +108,19 @@ async def me(request):
 # ---------------------------------------------------------------- painel
 @need_user
 async def stats(request):
+    mod = request.query_params.get("module") or "servicos"
     today = start_of_day_utc(0).isoformat()
     q = db.scalar
     grp = lambda col: db.query(f"SELECT COALESCE({col},'(sem)') AS k, COUNT(*) AS n FROM opportunities "
-                               f"GROUP BY COALESCE({col},'(sem)') ORDER BY n DESC LIMIT 15")
+                               f"WHERE COALESCE(module,'servicos')=? GROUP BY COALESCE({col},'(sem)') ORDER BY n DESC LIMIT 15", (mod,))
     fr = {"hoje": 0, "ontem": 0, "2_dias": 0, "antiga": 0, "desconhecida": 0}
-    for r in db.query("SELECT published_at, date_certainty FROM opportunities"):
+    for r in db.query("SELECT published_at, date_certainty FROM opportunities WHERE COALESCE(module,'servicos')=?", (mod,)):
         fr[freshness(r["published_at"], r["date_certainty"])] += 1
     return J({
-        "total": q("SELECT COUNT(*) AS n FROM opportunities"),
-        "today": q("SELECT COUNT(*) AS n FROM opportunities WHERE discovered_at>=?", (today,)),
-        "unseen": q("SELECT COUNT(*) AS n FROM opportunities WHERE seen=0"),
+        "total": q("SELECT COUNT(*) AS n FROM opportunities WHERE COALESCE(module,'servicos')=?", (mod,)),
+        "today": q("SELECT COUNT(*) AS n FROM opportunities WHERE discovered_at>=? AND COALESCE(module,'servicos')=?", (today, mod)),
+        "unseen": q("SELECT COUNT(*) AS n FROM opportunities WHERE seen=0 AND COALESCE(module,'servicos')=?", (mod,)),
+        "pending_tasks": len(db.get_setting("ext_pending") or []),
         "by_category": grp("category_slug"), "by_location": grp("location_name"), "by_platform": grp("platform"),
         "by_freshness": fr,
         "dup_discarded": q("SELECT COUNT(*) AS n FROM discards WHERE reason='duplicada'"),
@@ -155,7 +157,15 @@ async def engine_ctl(request):
 
 # ---------------------------------------------------------------- oportunidades
 def _opp_filters(p):
-    where, args = ["1=1"], []
+    where, args = ["COALESCE(module,'servicos')=?"], [p.get("module") or "servicos"]
+    if p.get("price_max"):
+        where.append("price IS NOT NULL AND price<=?")
+        args.append(int(p["price_max"]))
+    if p.get("price_min"):
+        where.append("price>=?")
+        args.append(int(p["price_min"]))
+    if p.get("only_phone") == "1":
+        where.append("phone IS NOT NULL")
     for col, key in (("category_slug", "category"), ("location_name", "location"), ("platform", "platform"),
                      ("status", "status"), ("intent", "intent")):
         if p.get(key):
@@ -198,7 +208,7 @@ async def opportunities(request):
     order = ORDERS.get(p.get("order"), ORDERS["recentes"])
     total = db.scalar(f"SELECT COUNT(*) AS n FROM opportunities WHERE {where}", args)
     rows = db.query(f"SELECT id, category_slug, subcategory_slug, service_label, intent, intent_conf, urgency, title, "
-                    f"SUBSTR(text,1,400) AS text, author_name, phone, platform, url, location_name, published_at, "
+                    f"SUBSTR(text,1,1200) AS text, author_name, author_url, phone, platform, url, location_name, published_at, price, rooms, "
                     f"date_certainty, discovered_at, score, status, seen, duplicates_count, language "
                     f"FROM opportunities WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
                     args + [size, (page - 1) * size])
@@ -259,7 +269,7 @@ async def reclassify(request):
         acc = db.get_setting("accepted_intents", ["procura_profissional", "pedido_orcamento"])
         per = db.get_setting("category_intents", {}) or {}
         moved = 0
-        for o in db.query("SELECT * FROM opportunities"):
+        for o in db.query("SELECT * FROM opportunities WHERE COALESCE(module,'servicos')='servicos'"):
             c = classify(o["title"], o["text"])
             ok = c["category_slug"] and c["intent"] in (per.get(c["category_slug"]) or acc)
             reason = None
@@ -317,11 +327,11 @@ async def mark_all_seen(request):
 CRUD = {
     "sources": ["name", "connector", "url", "config", "status", "active", "interval_minutes", "content_type",
                 "categories", "access", "method", "auth_required", "api_required", "est_cost", "restrictions",
-                "features", "notes"],
+                "features", "notes", "module"],
     "categories": ["slug", "name", "parent_slug", "keywords", "phrases", "negative", "priority", "active"],
     "locations": ["name", "kind", "parent", "aliases", "country", "province", "priority", "active"],
     "source_candidates": ["status", "notes"],
-    "fb_groups": ["name", "url", "group_id", "membership", "category_slug", "region", "active", "notes"],
+    "fb_groups": ["name", "url", "group_id", "membership", "category_slug", "region", "active", "notes", "module"],
     "automation_templates": ["kind", "name", "text", "category_slug", "language", "active"],
     "automation_tasks": ["name", "kind", "template_id", "group_ids", "schedule", "mode", "active"],
 }
@@ -546,13 +556,13 @@ async def action_item(request):
 
 
 # ---------------------------------------------------------------- extensão (chave de API)
-def _ext_source(platform):
-    s = db.one("SELECT * FROM sources WHERE connector='extension' AND config LIKE ? ORDER BY id LIMIT 1",
-               (f'%"{platform}"%',))
+def _ext_source(platform, module="servicos"):
+    s = db.one("SELECT * FROM sources WHERE connector='extension' AND config LIKE ? AND COALESCE(module,'servicos')=? "
+               "ORDER BY id LIMIT 1", (f'%"{platform}"%', module))
     if not s:
-        sid = db.insert("sources", {"name": f"{platform} (extensão)", "connector": "extension",
-                                    "config": {"platform": platform}, "status": "funcionando", "active": 1,
-                                    "created_at": db.now_iso()})
+        sid = db.insert("sources", {"name": f"{platform} (extensão{' — Home' if module == 'home' else ''})",
+                                    "connector": "extension", "config": {"platform": platform}, "module": module,
+                                    "status": "funcionando", "active": 1, "created_at": db.now_iso()})
         s = db.one("SELECT * FROM sources WHERE id=?", (sid,))
     return s
 
@@ -571,8 +581,11 @@ def _ext_tasks(s, pages, groups, fb, advance=False):
     if pages:
         k = min(int(s.get("extension_pages_per_cycle", 10)), len(pages))
         pc = int(s.get("ext_page_cursor") or 0) % len(pages)
-        page_tasks = [{"type": "page", "url": pages[(pc + i) % len(pages)], "name": pages[(pc + i) % len(pages)],
-                       "scroll_rounds": 2} for i in range(k)]
+        page_tasks = []
+        for i in range(k):
+            pg = pages[(pc + i) % len(pages)]
+            url, mod = (pg if isinstance(pg, (list, tuple)) else (pg, "servicos"))
+            page_tasks.append({"type": "page", "key": f"p:{url}", "module": mod, "url": url, "name": url, "scroll_rounds": 2})
         if advance:
             db.set_setting("ext_page_cursor", (pc + k) % len(pages))
     group_tasks = []
@@ -596,7 +609,8 @@ def _ext_tasks(s, pages, groups, fb, advance=False):
             url = g["url"] or ""
             if "facebook.com/groups/" in url:
                 url = url.split("?")[0] + "?sorting_setting=CHRONOLOGICAL"
-            group_tasks.append({"type": "group", "id": g["id"], "name": g["name"], "url": g["url"], "open_url": url,
+            group_tasks.append({"type": "group", "key": f"g:{g['id']}", "module": g.get("module") or "servicos",
+                                "id": g["id"], "name": g["name"], "url": g["url"], "open_url": url,
                                 "region": g["region"], "deep": deep, "cutoff_ms": int(cutoff.timestamp() * 1000),
                                 "max_rounds": int(s.get("extension_max_rounds_deep", 80) if deep else s.get("extension_max_rounds_today", 40))})
     # intercala: 2 grupos, 1 busca, 2 grupos, 1 busca...
@@ -610,25 +624,55 @@ def _ext_tasks(s, pages, groups, fb, advance=False):
     return tasks
 
 
+def _build_tasks(s, advance):
+    groups = db.query("SELECT id, name, url, membership, region, category_slug, last_read_at, deep_reads, "
+                      "COALESCE(module,'servicos') AS module FROM fb_groups WHERE active=1 ORDER BY id")
+    # Home primeiro? não: serviços e Home intercalados; dentro de cada um, Alicante capital primeiro
+    groups.sort(key=lambda g: (0 if (g["region"] or "").strip().lower() == "alicante" else 1, g["id"]))
+    pages = []
+    wa = []
+    for src in db.query("SELECT config, COALESCE(module,'servicos') AS module FROM sources WHERE connector='extension' AND active=1"):
+        cfg = db.jload(src["config"], {}) or {}
+        if cfg.get("platform") == "whatsapp":
+            if cfg.get("groups"):
+                wa.append({"type": "whatsapp", "key": f"w:{src['module']}", "module": src["module"],
+                           "name": "WhatsApp", "groups": cfg["groups"]})
+            continue
+        pages += [(u, src["module"]) for u in cfg.get("urls", [])]
+    fb = _ext_source("facebook")
+    return _ext_tasks(s, pages, groups, fb, advance) + wa
+
+
 @need_key
 async def ext_config(request):
     s = db.all_settings()
-    groups = db.query("SELECT id, name, url, membership, region, category_slug, last_read_at, deep_reads FROM fb_groups WHERE active=1 ORDER BY id")
-    # Alicante capital primeiro, depois os pueblos/região
-    groups.sort(key=lambda g: (0 if (g["region"] or "").strip().lower() == "alicante" else 1, g["id"]))
     fb = _ext_source("facebook")
-    pages = []
-    for src in db.query("SELECT config FROM sources WHERE connector='extension' AND active=1"):
-        pages += (db.jload(src["config"], {}) or {}).get("urls", [])
+    cycle = request.query_params.get("cycle") == "1"
+    tasks = []
+    if s.get("engine_state") == "rodando":
+        # rodada em andamento (pausada antes): continua de onde parou
+        tasks = s.get("ext_pending") or []
+        if cycle and not tasks:
+            tasks = _build_tasks(s, True)
+            db.set_setting("ext_pending", tasks)
     return J({"phase": "carga_inicial" if not fb["last_success_at"] else "continuo", "initial_days": s.get("initial_days", 3),
-              "scroll_rounds": s.get("extension_scroll_rounds", 8),
-              "delay_seconds": s.get("extension_delay_seconds", [4, 9]),
-              "groups_per_cycle": s.get("extension_groups_per_cycle", 10),
-              "cycle_minutes": s.get("extension_cycle_minutes", 20),
-              "collect_active": bool(fb["active"]) and s.get("engine_state") == "rodando",
-              "engine_state": s.get("engine_state"), "groups": groups,
-              "last_success_at": fb["last_success_at"], "pages": pages,
-              "tasks": _ext_tasks(s, pages, groups, fb, request.query_params.get("cycle") == "1"), "selectors": s.get("extension_selectors") or DEFAULT_SELECTORS})
+              "scroll_rounds": s.get("extension_scroll_rounds", 6),
+              "delay_seconds": s.get("extension_delay_seconds", [2.5, 5]),
+              "cycle_minutes": s.get("extension_cycle_minutes", 2),
+              "collect_active": s.get("engine_state") == "rodando",
+              "engine_state": s.get("engine_state"),
+              "groups": db.query("SELECT id, name FROM fb_groups WHERE active=1"),
+              "last_success_at": fb["last_success_at"],
+              "tasks": tasks, "selectors": s.get("extension_selectors") or DEFAULT_SELECTORS})
+
+
+@need_key
+async def ext_task_done(request):
+    """A extensão avisa que terminou uma tarefa: sai da lista da rodada (é assim que o Pausar retoma do ponto)."""
+    b = await body(request)
+    pend = db.get_setting("ext_pending") or []
+    db.set_setting("ext_pending", [t for t in pend if t.get("key") != b.get("key")])
+    return J({"left": max(0, len(pend) - 1)})
 
 
 @need_key
@@ -642,7 +686,8 @@ async def ext_ingest(request):
     b = await body(request)
     items = b.get("items") or []
     platform = b.get("platform") or "facebook"
-    src = _ext_source(platform)
+    module = b.get("module") or "servicos"
+    src = _ext_source(platform, module)
     if not src["active"]:
         return J({"error": "fonte desativada no painel"}, 409)
     for it in items:
@@ -650,7 +695,7 @@ async def ext_ingest(request):
         it["_page"] = b.get("page")
     run_id = db.insert("search_runs", {"source_id": src["id"], "started_at": db.now_iso(), "status": "rodando",
                                        "phase": db.get_setting("phase")})
-    st = await run_in_threadpool(ingest, items, src)
+    st = await run_in_threadpool(ingest, items, src, None, module)
     if b.get("group_id"):
         db.execute("UPDATE fb_groups SET last_read_at=?, last_read_count=?, deep_reads=COALESCE(deep_reads,0)+? WHERE id=?",
                    (db.now_iso(), len(items), 1 if b.get("deep") else 0, int(b["group_id"])))
@@ -762,6 +807,7 @@ routes = [
     Route("/api/ext/config", ext_config),
     Route("/api/ext/ingest", ext_ingest, methods=["POST"]),
     Route("/api/ext/status", ext_status),
+    Route("/api/ext/task_done", ext_task_done, methods=["POST"]),
     Route("/api/ext/actions", ext_actions),
     Route("/api/ext/actions/{id:int}", ext_action_result, methods=["POST"]),
     Route("/api/ext/event", ext_event, methods=["POST"]),

@@ -175,5 +175,34 @@
     return {ok: true};
   }
 
-  window.__serviia = {collect, extract, fill};
+  async function whatsapp(groups, opts = {}) {
+    // Lê grupos do WhatsApp Web pelo nome. Cada mensagem vira um item (autor = nome/telefone de quem postou).
+    const [dmin, dmax] = opts.delay_seconds || [3, 6];
+    const out = [];
+    for (const name of groups || []) {
+      const search = document.querySelector('div[contenteditable="true"][data-tab="3"]') ||
+                     document.querySelector('[aria-label*="Pesquisar"], [aria-label*="Buscar"], [aria-label*="Search"]');
+      if (!search) break;
+      search.focus(); document.execCommand("selectAll", false); document.execCommand("insertText", false, name);
+      await sleep(2500);
+      const chat = [...document.querySelectorAll("span[title]")].find(e => e.getAttribute("title").trim().toLowerCase() === name.trim().toLowerCase());
+      if (!chat) continue;
+      chat.dispatchEvent(new MouseEvent("mousedown", {bubbles: true})); chat.click();
+      await sleep(rnd(3000, 5000));
+      const pane = document.querySelector('[data-testid="conversation-panel-messages"]') || document.querySelector("#main [tabindex='-1']");
+      for (let i = 0; i < 4 && pane; i++) { pane.scrollTop = 0; await sleep(rnd(dmin, dmax) * 600); }
+      document.querySelectorAll("#main [data-pre-plain-text]").forEach(m => {
+        const pre = m.getAttribute("data-pre-plain-text") || "";           // "[10:57, 04/12/2026] +34 612 34 56 78: "
+        const mm = pre.match(/\[(\d{1,2}:\d{2}),\s*([\d/.-]+)\]\s*(.*?):\s*$/);
+        const text = (m.querySelector("span.selectable-text") || m).innerText.trim();
+        if (!text || text.length < 15) return;
+        out.push({platform: "whatsapp", url: "https://web.whatsapp.com/", text,
+                  author_name: mm ? mm[3] : null, published: mm ? `${mm[2]} ${mm[1]}` : null,
+                  group_name: name, header: pre});
+      });
+    }
+    return out;
+  }
+
+  window.__serviia = {collect, extract, fill, whatsapp};
 })();

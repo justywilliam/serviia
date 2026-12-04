@@ -36,8 +36,12 @@ async def index(request):
     return FileResponse(WEB / "index.html")
 
 
+async def home(request):
+    return FileResponse(WEB / "home.html")
+
+
 app = Starlette(
-    routes=api_routes + [Route("/", index), Mount("/static", StaticFiles(directory=WEB), name="static")],
+    routes=api_routes + [Route("/", index), Route("/home", home), Mount("/static", StaticFiles(directory=WEB), name="static")],
     middleware=[Middleware(CORSMiddleware, allow_origin_regex=r"chrome-extension://.*",
                            allow_methods=["*"], allow_headers=["*"])],
     lifespan=lifespan,

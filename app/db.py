@@ -219,7 +219,14 @@ CREATE TABLE IF NOT EXISTS extension_events (
 
 MIGRATIONS = ["ALTER TABLE fb_groups ADD COLUMN last_read_at TEXT",
               "ALTER TABLE fb_groups ADD COLUMN last_read_count INTEGER",
-              "ALTER TABLE fb_groups ADD COLUMN deep_reads INTEGER DEFAULT 0"]
+              "ALTER TABLE fb_groups ADD COLUMN deep_reads INTEGER DEFAULT 0",
+              "ALTER TABLE fb_groups ADD COLUMN module TEXT DEFAULT 'servicos'",
+              "ALTER TABLE sources ADD COLUMN module TEXT DEFAULT 'servicos'",
+              "ALTER TABLE categories ADD COLUMN module TEXT DEFAULT 'servicos'",
+              "ALTER TABLE opportunities ADD COLUMN module TEXT DEFAULT 'servicos'",
+              "ALTER TABLE opportunities ADD COLUMN price INTEGER",
+              "ALTER TABLE opportunities ADD COLUMN rooms INTEGER",
+              "CREATE INDEX IF NOT EXISTS ix_opp_module ON opportunities(module)"]
 
 
 def init_schema():

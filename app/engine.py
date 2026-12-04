@@ -15,9 +15,9 @@ def _now():
     return datetime.now(timezone.utc)
 
 
-def ingest(items, source, phase=None):
+def ingest(items, source, phase=None, module=None):
     """Processa uma lista de publicações (de um conector ou da extensão). Retorna estatísticas."""
-    ctx = Context(source=source, phase=phase)
+    ctx = Context(source=source, phase=phase, module=module)
     stats = {"fetched": len(items), "new": 0, "merged": 0, "updated": 0, "known": 0, "discarded": 0,
              "new_ids": []}
     for it in items:
@@ -109,18 +109,25 @@ class Engine:
         db.log("info", "motor", "Robô iniciado")
 
     def pause(self):
+        """Pausa onde está: a lista da rodada fica guardada e o Iniciar continua dali."""
         db.set_setting("engine_state", "pausado")
-        db.log("info", "motor", "Robô pausado")
+        db.log("info", "motor", "Robô pausado (continua de onde parou ao clicar em Iniciar)")
 
     def stop(self):
+        """Encerra: descarta a rodada em andamento. Iniciar depois começa do zero."""
         db.set_setting("engine_state", "parado")
-        db.log("info", "motor", "Robô parado")
+        db.set_setting("ext_pending", [])
+        db.log("info", "motor", "Robô parado (Iniciar começa do zero)")
 
     def restart(self, reset_initial=False):
-        self.stop()
+        """Começa a volta do zero."""
+        db.set_setting("ext_pending", [])
+        db.set_setting("ext_group_cursor", 0)
+        db.set_setting("ext_page_cursor", 0)
         if reset_initial:
             db.set_setting("phase", "carga_inicial")
             db.execute("UPDATE sources SET last_success_at=NULL")
+            db.execute("UPDATE fb_groups SET deep_reads=0, last_read_at=NULL")
         self.start()
         db.log("info", "motor", "Robô reiniciado" + (" com nova carga inicial" if reset_initial else ""))
 

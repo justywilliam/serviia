@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SERVIIA Home — Aluguéis</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+.hhead{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.hfilters{display:grid;grid-template-columns:2fr repeat(5,1fr);gap:8px;margin-bottom:12px}
+.hcard{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin-bottom:10px}
+.hcard.unseen{border-left:4px solid var(--brand)}
+.htop{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.hprice{font-size:20px;font-weight:700;white-space:nowrap}
+.htext{white-space:pre-wrap;font-size:13.5px;margin:8px 0;max-height:7.5em;overflow:hidden}
+.htext.open{max-height:none}
+.hacts{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.wrap{max-width:1100px;margin:0 auto;padding:20px}
+@media (max-width:900px){.hfilters{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hhead">
+    <div><div class="brand">SERVIIA <span style="color:var(--ink)">Home</span></div>
+      <p class="muted" style="margin:4px 0 0">Quem está alugando quarto, estudio, piso ou casa — Alicante (+10 km), Elche e Torrevieja</p></div>
+    <div class="row"><span id="eng" class="tag">—</span>
+      <button class="btn primary" data-eng="start">▶ Iniciar</button><button class="btn" data-eng="pause">⏸ Pausar</button>
+      <button class="btn" data-eng="restart">↻ Reiniciar</button><button class="btn danger" data-eng="stop">■ Parar</button>
+      <a class="btn" href="/">Painel de serviços</a></div>
+  </div>
+  <div class="tabs"><a data-tab="list" class="on">Anúncios</a><a data-tab="src">Fontes do Home</a></div>
+  <div id="kpis" class="kpis"></div>
+  <div id="body"></div>
+</div>
+<div id="modal" class="modal hidden"><div class="modal-card"><div id="modalBody"></div></div></div>
+<div id="toast" class="toast hidden"></div>
+<script src="/static/home.js"></script>
+</body>
+</html>

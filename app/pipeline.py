@@ -22,6 +22,10 @@ DISCARD_REASONS = {
     "baixa_confianca": "Confiança abaixo do mínimo",
     "duplicada": "Duplicada — fundida em outra oportunidade",
     "sem_link_direto": "Sem link direto da publicação",
+    "procura_casa": "Pessoa procurando casa (não está alugando)",
+    "venda": "Venda de imóvel",
+    "temporada": "Aluguel de temporada / turístico",
+    "fora_da_area": "Fora da área do teste",
     "parecido_com_rejeitado": "Parecido com algo que você marcou como 'não é oportunidade'",
     "marcado_pelo_usuario": "Você marcou como 'não é oportunidade'",
 }
@@ -44,6 +48,8 @@ def date_from_text(text, header=None):
 
 
 def has_direct_link(item):
+    if item.get("platform") == "whatsapp":
+        return True  # grupos de WhatsApp não têm link por mensagem; vale o telefone do autor
     url = (item.get("url") or "").strip()
     if not url or url == (item.get("_page") or "").strip():
         return False
@@ -58,12 +64,15 @@ def has_direct_link(item):
 class Context:
     """Configurações carregadas uma vez por execução."""
 
-    def __init__(self, source=None, phase=None):
+    def __init__(self, source=None, phase=None, module=None):
         s = db.all_settings()
         self.s = s
         self.source = source or {}
+        self.module = module or self.source.get("module") or "servicos"
         self.phase = phase or s.get("phase", "carga_inicial")
         self.cats, self.locs = classifier._load_taxonomy()
+        if self.module == "home":
+            self.home_area = s.get("home_area") or None
         self.min_date = self._min_date()
         self.rejected = db.query("SELECT id, text FROM feedback WHERE label='ruim' ORDER BY id DESC LIMIT 500")
 
@@ -127,7 +136,7 @@ def find_existing(item, canon):
                    (item.get("url") or "", (item.get("text") or "")[:600]))
         if r:
             return -1, "ja_descartado"
-    if canon and not re.search(r"/groups/[^/]+/user/\d+", canon):  # link da pessoa ≠ link do post
+    if canon and item.get("platform") != "whatsapp" and not re.search(r"/groups/[^/]+/user/\d+", canon):  # link da pessoa ≠ link do post
         r = db.one("SELECT opportunity_id FROM opportunity_sources WHERE canonical_url=?", (canon,))
         if r:
             return r["opportunity_id"], "url_canonica"
@@ -213,18 +222,35 @@ def process(ctx, item):
     pub_dt, cert = parse_date(raw_date)
     pub_iso = to_utc_iso(pub_dt)
     if cert == DESCONHECIDA:
-        if not ctx.s.get("accept_unknown_dates", False):
+        allow = ctx.s.get("accept_unknown_dates", False)
+        if ctx.module == "home" and item.get("platform") not in ("facebook", "whatsapp"):
+            allow = ctx.s.get("home_accept_unknown_dates", True)  # portais: lista ordenada por data, só o topo
+        if not allow:
             return _discard(ctx, item, "data_desconhecida")
     elif pub_dt < ctx.min_date:
         return _discard(ctx, item, "antiga", f"publicada em {pub_iso}; mínimo {to_utc_iso(ctx.min_date)}")
 
     # classificação
-    c = classifier.classify(title, text + (" " + item["location_hint"] if item.get("location_hint") else ""),
-                            ctx.cats, ctx.locs)
+    if ctx.module == "home":
+        from .home import classify_home
+        c = classify_home(title, text + (" " + item["location_hint"] if item.get("location_hint") else ""),
+                          ctx.locs, ctx.home_area)
+        if c["intent"] != "aluga":
+            return _discard(ctx, item, c["intent"] if c["intent"] in DISCARD_REASONS else "indefinido")
+        if not c["category_slug"]:
+            return _discard(ctx, item, "fora_das_categorias")
+        if not c["in_area"]:
+            return _discard(ctx, item, "fora_da_area", c["location_name"])
+        c["intent"] = "aluga"
+    else:
+        c = classifier.classify(title, text + (" " + item["location_hint"] if item.get("location_hint") else ""),
+                                ctx.cats, ctx.locs)
     if not c["category_slug"]:
         return _discard(ctx, item, "fora_das_categorias")
     per_cat = (ctx.s.get("category_intents") or {}).get(c["category_slug"])
     accepted = per_cat or ctx.s.get("accepted_intents", ["procura_profissional", "pedido_orcamento"])
+    if ctx.module == "home":
+        accepted = ["aluga"]
     if c["intent"] not in accepted:
         return _discard(ctx, item, c["intent"] if c["intent"] in DISCARD_REASONS else "indefinido",
                         f"intenção={c['intent']} ({c['intent_conf']})")
@@ -236,6 +262,9 @@ def process(ctx, item):
         sim = learned_similarity(fb["text"], full)
         if sim >= float(ctx.s.get("feedback_similarity", 0.6)):
             return _discard(ctx, item, "parecido_com_rejeitado", f"sim={sim} com exemplo #{fb['id']}")
+    if not c["phones"] and item.get("author_name"):  # WhatsApp: o autor costuma ser o próprio número
+        from .textutil import extract_phones
+        c["phones"] = extract_phones(item["author_name"])
     phone = c["phones"][0] if (c["phones"] and ctx.s.get("store_phones", True)) else None
     thash = text_hash(full)
     dup, why = find_duplicate(ctx, item, c, thash, phone)
@@ -247,6 +276,9 @@ def process(ctx, item):
     if c.get("ai_reason"):
         detail["ia"] = c["ai_reason"]
     cat_name = next((x["name"] for x in ctx.cats if x["slug"] == (c["subcategory_slug"] or c["category_slug"])), None)
+    if ctx.module == "home":
+        from .home import CATEGORIES as HC
+        cat_name = dict(HC).get(c["category_slug"])
     oid = db.insert("opportunities", {
         "category_slug": c["category_slug"], "subcategory_slug": c["subcategory_slug"], "service_label": cat_name,
         "intent": c["intent"], "intent_conf": c["intent_conf"], "urgency": c["urgency"],
@@ -259,7 +291,7 @@ def process(ctx, item):
         "date_certainty": cert, "discovered_at": db.now_iso(), "updated_at": db.now_iso(),
         "score": sc, "score_detail": detail, "class_conf": c["class_conf"], "class_method": c["class_method"],
         "language": c["language"], "status": "nova", "seen": 0, "duplicates_count": 0,
-        "source_id": ctx.source.get("id")})
+        "source_id": ctx.source.get("id"), "module": ctx.module, "price": c.get("price"), "rooms": c.get("rooms")})
     db.insert("opportunity_sources", {
         "opportunity_id": oid, "source_id": ctx.source.get("id"), "platform": item.get("platform"),
         "platform_id": str(item.get("platform_id") or "") or None, "url": item.get("url"),

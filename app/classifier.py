@@ -80,7 +80,7 @@ def detect_language(norm):
 
 
 def _load_taxonomy():
-    cats = db.query("SELECT * FROM categories WHERE active=1")
+    cats = db.query("SELECT * FROM categories WHERE active=1 AND COALESCE(module,'servicos')='servicos'")
     locs = db.query("SELECT * FROM locations WHERE active=1")
     for c in cats:
         c["keywords"] = db.jload(c["keywords"], [])

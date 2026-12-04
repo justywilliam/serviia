@@ -55,10 +55,10 @@ async function collectGroup(g, conf) {
     items.forEach(i => { i.group_name = i.group_name || g.name; if (g.region && !i.location_hint) i.location_hint = null; });
     if (!items.length) {
       await report("warn", `Nenhum post lido em ${g.name}`, g.url);
-      await call("/ext/ingest", {method: "POST", body: {platform: "facebook", items: [], page: g.name, group_id: g.id, deep: !!g.deep}}).catch(() => {});
+      await call("/ext/ingest", {method: "POST", body: {platform: "facebook", items: [], page: g.name, group_id: g.id, deep: !!g.deep, module: g.module || "servicos"}}).catch(() => {});
       return {fetched: 0};
     }
-    return await call("/ext/ingest", {method: "POST", body: {platform: "facebook", items, page: g.name, group_id: g.id, deep: !!g.deep}});
+    return await call("/ext/ingest", {method: "POST", body: {platform: "facebook", items, page: g.name, group_id: g.id, deep: !!g.deep, module: g.module || "servicos"}});
   } finally {
     try { await chrome.tabs.remove(tab.id); } catch {}
     await trackTab(tab.id, false);
@@ -73,7 +73,19 @@ async function collectPage(url, conf, t = {}) {
     const items = await runInTab(tab.id, (o) => window.__serviia.collect(o), [{scroll_rounds: t.scroll_rounds ?? 3, delay_seconds: conf.delay_seconds, selectors: conf.selectors}]) || [];
     if (!items.length) return {fetched: 0};
     const platform = new URL(url).hostname.replace(/^(www|es)\./, "");
-    return await call("/ext/ingest", {method: "POST", body: {platform, items, page: url}});
+    return await call("/ext/ingest", {method: "POST", body: {platform, items, page: url, module: t.module || "servicos"}});
+  } finally { try { await chrome.tabs.remove(tab.id); } catch {} await trackTab(tab.id, false); }
+}
+
+async function collectWhatsApp(t, conf) {
+  // WhatsApp Web: abre cada grupo pelo nome e lê as mensagens recentes (precisa estar logado em web.whatsapp.com)
+  const tab = await chrome.tabs.create({url: "https://web.whatsapp.com/", active: false});
+  await trackTab(tab.id, true);
+  try {
+    await waitLoad(tab.id); await sleep(rnd(12000, 16000));
+    const items = await runInTab(tab.id, (g, o) => window.__serviia.whatsapp(g, o), [t.groups, {delay_seconds: conf.delay_seconds}]) || [];
+    if (!items.length) return {fetched: 0};
+    return await call("/ext/ingest", {method: "POST", body: {platform: "whatsapp", items, page: "WhatsApp", module: t.module || "home"}});
   } finally { try { await chrome.tabs.remove(tab.id); } catch {} await trackTab(tab.id, false); }
 }
 
@@ -95,10 +107,14 @@ async function cycle(force = false) {
         try { state = (await call("/ext/status")).state; } catch {}
         if (stopRequested || state !== "rodando") { summary.errors.push(stopRequested ? "parado pelo botão" : `robô ${state} no painel`); break; }
         try {
-          const r = t.type === "page" ? await collectPage(t.url, conf, t) : await collectGroup(t, conf);
+          const r = t.type === "page" ? await collectPage(t.url, conf, t)
+                  : t.type === "whatsapp" ? await collectWhatsApp(t, conf)
+                  : await collectGroup(t, conf);
           if (t.type !== "page") summary.groups++;
           summary.fetched += r.fetched || 0; summary.new += r.new || 0; summary.merged += r.merged || 0;
         } catch (e) { summary.errors.push(`${t.name || t.url}: ${e.message}`); await report("error", `Falha em ${t.name || t.url}`, e.message); }
+        // marca a tarefa como feita: se pausar agora, o Iniciar continua da próxima
+        try { await call("/ext/task_done", {method: "POST", body: {key: t.key}}); } catch {}
         await sleep(rnd(conf.delay_seconds[0], conf.delay_seconds[1]) * 1000);
       }
     }

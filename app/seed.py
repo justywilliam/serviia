@@ -42,6 +42,7 @@ DEFAULT_SETTINGS = {
     "automation_enabled": False,
     # intenções aceitas por categoria (sobrepõe accepted_intents), se precisar
     "category_intents": {},
+    "home_accept_unknown_dates": True,   # portais de aluguel: lista ordenada por data, a extensão lê só o topo
 }
 
 # slug, nome, pai, palavras-chave (ES/PT/EN/VAL), frases implícitas, termos negativos
@@ -344,6 +345,17 @@ SOURCES = [
 ]
 
 
+HOME_GROUPS = [('habitacionesenalicante', 'Alquiler habitaciones en Alicante', 'Alicante'), ('526221087822123', 'Alquiler pisos y habitaciones Alicante', 'Alicante'), ('151857665492', 'Alquileres en Alicante', 'Alicante'), ('1606997213422616', 'Alquiler habitaciones Alicante para estudiantes', 'Alicante'), ('1475066603164660', 'Alquiler de pisos, habitaciones, estudios Alicante', 'Alicante'), ('2511841125877775', 'Alquiler de habitaciones Alicante', 'Alicante'), ('347504991424419', 'Pisos Alicante 2026', 'Alicante'), ('1796800464477064', 'Alquiler de habitaciones en Alicante - Rooms for rent', 'Alicante'), ('1555240085215378', 'Anuncios Alicante', 'Alicante'), ('2707148146256033', 'Venta & alquiler de inmuebles Alicante', 'Alicante'), ('PisosyCasasAlicante', 'Pisos y casas en venta y alquiler Alicante', 'Alicante'), ('403704786635648', 'Vendo, alquilo o busco piso en Alicante', 'Alicante'), ('CasasPisosInmueblesVentaAlquilerAlicante', 'Casas, pisos e inmuebles alquiler Alicante', 'Alicante'), ('3340499052761077', 'Piso alquiler Alicante', 'Alicante'), ('3399711440146649', 'Alquiler habitaciones Benidorm, Elche, Alicante', 'Elche'), ('1101274891385477', 'Habitaciones en Alicante, Elche y alrededores', 'Elche'), ('960619725318945', 'Alquileres en Elche de casas y pisos', 'Elche'), ('959290719520746', 'Se alquilan viviendas y habitaciones en Elche', 'Elche'), ('8928668187176142', 'Alquilamos habitación Elche', 'Elche'), ('alquilerelche', 'Elche - Alquiler de pisos y habitaciones', 'Elche'), ('946880528696917', 'Venta y alquiler de pisos en Elche', 'Elche'), ('127414347865723', 'Elche alquiler habitaciones', 'Elche'), ('oportunidadeselche', 'Oportunidades viviendas Elche (venta y alquiler)', 'Elche'), ('108272998913886', 'Alquileres y venta en Torrevieja y alrededores', 'Torrevieja'), ('3717638971618521', 'Alquileres Torrevieja', 'Torrevieja'), ('1105616896143526', 'Alquileres Torrevieja particulares', 'Torrevieja'), ('5516466051782346', 'Alquiler en Torrevieja y Orihuela Costa', 'Torrevieja'), ('2017512801875188', 'Torrevieja - Orihuela Costa alquiler larga temporada', 'Torrevieja'), ('1049453796189150', 'Alquiler y venta de propiedades en Torrevieja', 'Torrevieja')]
+
+HOME_SOURCES = [
+    ("Home — portais de aluguel (extensão)", {"platform": "portais-home", "urls": ['https://www.idealista.com/alquiler-habitacion/alicante-alacant-alicante/?ordenado-por=fecha-publicacion-desc', 'https://www.idealista.com/alquiler-viviendas/alicante-alacant-alicante/?ordenado-por=fecha-publicacion-desc', 'https://www.idealista.com/alquiler-habitacion/elche-elx-alicante/?ordenado-por=fecha-publicacion-desc', 'https://www.idealista.com/alquiler-viviendas/elche-elx-alicante/?ordenado-por=fecha-publicacion-desc', 'https://www.idealista.com/alquiler-viviendas/torrevieja-alicante/?ordenado-por=fecha-publicacion-desc', 'https://www.idealista.com/alquiler-viviendas/sant-vicent-del-raspeig-san-vicente-del-raspeig-alicante/?ordenado-por=fecha-publicacion-desc', 'https://www.idealista.com/alquiler-viviendas/sant-joan-d-alacant-alicante/?ordenado-por=fecha-publicacion-desc', 'https://www.idealista.com/alquiler-viviendas/el-campello-alicante/?ordenado-por=fecha-publicacion-desc', 'https://www.fotocasa.es/es/alquiler/habitaciones/alicante-alacant/todas-las-zonas/l?sortType=publicationDate', 'https://www.fotocasa.es/es/alquiler/viviendas/alicante-alacant/todas-las-zonas/l?sortType=publicationDate', 'https://www.fotocasa.es/es/alquiler/viviendas/elche-elx/todas-las-zonas/l?sortType=publicationDate', 'https://www.fotocasa.es/es/alquiler/viviendas/torrevieja/todas-las-zonas/l?sortType=publicationDate', 'https://es.wallapop.com/inmobiliaria/alquilar-habitacion/alicante', 'https://es.wallapop.com/inmobiliaria/alquilar-piso/alicante', 'https://es.wallapop.com/inmobiliaria/alquilar-casa/alicante', 'https://www.milanuncios.com/alquiler-de-habitaciones-en-alicante/?orden=date', 'https://www.milanuncios.com/alquiler-de-pisos-en-alicante/?orden=date', 'https://www.habitaclia.com/alquiler-alicante.htm?ordenar=mas_recientes', 'https://www.habitaclia.com/alquiler-elche_elx.htm?ordenar=mas_recientes', 'https://www.habitaclia.com/alquiler-torrevieja.htm?ordenar=mas_recientes', 'https://www.pisos.com/alquiler/pisos-alicante_alacant/fechareciente/', 'https://www.enalquiler.com/alquiler-pisos-alicante.html', 'https://www.spotahome.com/es/s/alicante/for-rent:rooms', 'https://rentyournest.com/es/ciudades/alicante-alacant/']},
+     1, "em_analise", "Idealista, Fotocasa, Wallapop, Milanuncios, Habitaclia, pisos.com, enalquiler, Spotahome, RentYourNest. "
+     "Listas ordenadas pelas mais recentes; a extensão lê o topo de cada uma. Edite/acrescente URLs aqui."),
+    ("WhatsApp — grupos (Home)", {"platform": "whatsapp", "groups": []}, 0, "identificado",
+     "DESATIVADO. Para ligar: abra o WhatsApp Web (web.whatsapp.com) logado no número dedicado, escreva em 'groups' "
+     "o nome exato de cada grupo (ex.: [\"Alquiler Alicante\", \"Pisos Elche\"]) e ative esta fonte."),
+]
+
 FB_GROUPS = [('1801833164332530', 'Trabajo Alicante', 'Alicante'), ('403813377970090', 'Trabajos en Alicante', 'Alicante'), ('1800609933775401', 'Sin trabajo en Alicante (y sin documentos)', 'Alicante'), ('483413056485168', 'Busco trabajo en Alicante', 'Alicante'), ('956340825991088', 'Empleo Alicante', 'Alicante'), ('849302235176881', 'Ofertas De Trabajo Para Alicante', 'Alicante'), ('430898902535631', 'Búsqueda de empleo Alicante capital', 'Alicante'), ('26482789768033538', 'Ofertas y Demandas de Empleo en Alicante', 'Alicante'), ('7371162849615095', 'Ofertas de empleo Alicante', 'Alicante'), ('180436728121862', 'Ofertas de trabajo 24Hs Alicante y Elche', 'Alicante/Elche'), ('2022184765263806', 'Trabajo en Torrevieja', 'Torrevieja'), ('1762085770768243', 'Bolsa Empleo Vega Baja', 'Vega Baja'), ('275992686135911', 'Ofertas de Trabajo Benidorm y Provincia', 'Benidorm'), ('2067302643498586', 'Busca trabajo/trabajador Benidorm, Altea, Calpe', 'Benidorm'), ('1062367637210370', 'Empleo en Ibi y cercanías', 'Ibi'), ('139175639886030', 'Empleo Santa Pola y Gran Alacant', 'Santa Pola'), ('190429971163189', 'Oferta y demanda de empleo Gran Alacant y Santa Pola', 'Santa Pola'), ('1048856912621211', 'Elche Oferta y Demanda', 'Elche'), ('2822319858096398', 'Apoyo entre latinos en Alicante', 'Alicante'), ('1312927320012886', 'Latinos en Alicante y provincia', 'Alicante'), ('argentinosalicante', 'Argentinos en Alicante', 'Alicante'), ('934935086944651', 'Amigos de Alicante', 'Alicante'), ('185092038347338', 'Brasileiros em Alicante', 'Alicante'), ('1515445760272474', 'Brasileiros em Alicante, Elche e Região', 'Alicante/Elche'), ('398908930827210', 'Brasileiros em Elche e região', 'Elche'), ('349928329196038', 'Brasileiros em Torrevieja', 'Torrevieja'), ('alicantemilanuncios', 'Alicante MilAnuncios', 'Alicante'), ('1152257574806642', 'Compra, Venta, Cambio, Regalo (Alicante)', 'Alicante'), ('368684870145529', 'Compro, Vendo, Cambio, Dono en Alicante', 'Alicante'), ('1411186912525892', 'Compra/Venta Foia de Castalla y Alicante', 'Castalla'), ('816658810377716', 'Wallapop Alicante', 'Alicante'), ('345352484072033', 'Compra y vende en Elche y alrededores', 'Elche'), ('833414913399623', 'Santa Pola, Gran Alacant, Arenales, El Altet', 'Santa Pola'), ('2289576501369357', 'Gran Alacant. Santa Pola', 'Santa Pola'), ('237140594443793', 'Elche, Santa Pola, Aspe, Monforte, Novelda y Elda', 'Elche')]
 
 
@@ -370,3 +382,22 @@ def run():
         for gid, name, region in FB_GROUPS:
             db.insert("fb_groups", {"name": name, "url": f"https://www.facebook.com/groups/{gid}/", "group_id": gid,
                                     "membership": "terceiro", "region": region, "active": 1, "created_at": db.now_iso()})
+    # ---------- SERVIIA Home ----------
+    from .home import CATEGORIES as HOME_CATS, DEFAULT_AREA
+    if db.get_setting("home_area") is None:
+        db.set_setting("home_area", DEFAULT_AREA)
+    for slug, name in HOME_CATS:
+        if not db.one("SELECT id FROM categories WHERE slug=?", (slug,)):
+            db.insert("categories", {"slug": slug, "name": name, "keywords": [], "phrases": [], "negative": [],
+                                     "priority": 5, "active": 1, "module": "home"})
+    for gid, name, region in HOME_GROUPS:
+        if not db.one("SELECT id FROM fb_groups WHERE group_id=? AND COALESCE(module,'servicos')='home'", (gid,)):
+            db.insert("fb_groups", {"name": name, "url": f"https://www.facebook.com/groups/{gid}/", "group_id": gid,
+                                    "membership": "terceiro", "region": region, "active": 1, "module": "home",
+                                    "created_at": db.now_iso()})
+    for name, cfg, active, status, notes in HOME_SOURCES:
+        if not db.one("SELECT id FROM sources WHERE name=?", (name,)):
+            db.insert("sources", {"name": name, "connector": "extension", "url": "", "config": cfg, "active": active,
+                                  "status": status, "notes": notes, "module": "home", "created_at": db.now_iso(),
+                                  "content_type": "Anúncios de aluguel", "method": "Extensão Chrome",
+                                  "est_cost": "Grátis", "categories": "quartos, estúdios, pisos 1-4 quartos"})
