@@ -48,20 +48,15 @@
     });
   }
 
-  function hoverLinks(root) {
-    // o Facebook só preenche o link do post ao passar o mouse sobre a data
-    root.querySelectorAll("a").forEach(a => {
-      const h = a.getAttribute("href") || "";
-      if (!/\/(posts|permalink)\//.test(h)) {
-        ["mouseover", "mouseenter", "pointerover", "pointerenter", "focus"].forEach(t =>
-          a.dispatchEvent(new (t.startsWith("pointer") ? PointerEvent : t === "focus" ? FocusEvent : MouseEvent)(t, {bubbles: true})));
-      }
-    });
+  function closePopups() {
+    // fecha cartões de perfil / menus que o Facebook tenha aberto por cima dos posts
+    document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", code: "Escape", keyCode: 27, bubbles: true}));
+    document.querySelectorAll('[role="dialog"] [aria-label="Fechar"], [role="dialog"] [aria-label="Cerrar"], [role="dialog"] [aria-label="Close"]')
+      .forEach(b => { if (!b.closest('[role="dialog"][aria-modal="true"] form')) { try { b.click(); } catch {} } });
   }
 
   function fbPost(post) {
     if (post.parentElement && post.parentElement.closest(SEL.article)) return null; // comentário dentro de post
-    hoverLinks(post);
     const links = [...post.querySelectorAll("a[href]")];
     const perma = links.find(a => /\/groups\/[^/]+\/(posts|permalink)\/\d+|story_fbid=|\/posts\/pfbid/.test(a.href));
     const userLink = links.find(a => /\/groups\/[^/]+\/user\/\d+/.test(a.href));
@@ -146,6 +141,7 @@
     const [dmin, dmax] = opts.delay_seconds || [4, 9];
     const all = new Map();
     let dry = 0, oldStreak = 0;
+    window.scrollTo(0, 0);
     window.__serviiaStop = false;
     for (let i = 0; i <= maxRounds; i++) {
       expand(document);
@@ -163,15 +159,20 @@
       if (window.__serviiaStop) break;          // Pausar/Parar: entrega o que já leu
       if (cutoff && oldStreak >= 5) break;      // passou dos dias pedidos (5 posts velhos seguidos)
       if (i >= maxRounds) break;
-      // desce uma tela; se não apareceu nada novo, vai ao FUNDO e espera o Facebook carregar mais
-      const h = document.documentElement.scrollHeight;
-      if (added) { dry = 0; window.scrollBy({top: window.innerHeight * rnd(0.85, 1.15), behavior: "smooth"}); await sleep(rnd(dmin, dmax) * 1000); }
-      else {
-        window.scrollTo({top: document.documentElement.scrollHeight, behavior: "smooth"});
-        const grew = await waitMore(h, 8000);
+      // desce como a tecla Page Down (~80% da tela) e lê de novo; nunca pula para o fim
+      closePopups();
+      const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 80;
+      if (!atBottom) {
+        dry = 0;
+        window.scrollBy({top: Math.round(window.innerHeight * rnd(0.75, 0.85)), behavior: "smooth"});
+        await sleep(rnd(dmin, dmax) * 1000);
+      } else {
+        // chegou ao fim do que carregou: espera o Facebook/site trazer mais
+        const grew = await waitMore(document.documentElement.scrollHeight, 9000);
         dry = grew ? 0 : dry + 1;
-        if (dry >= 4) break;                   // fundo de verdade: 4 esperas longas sem carregar nada
-        if (!grew) { window.scrollBy({top: -window.innerHeight * 0.6}); await sleep(900); window.scrollTo({top: document.documentElement.scrollHeight}); await sleep(rnd(dmin, dmax) * 1000); }
+        if (dry >= 4) break;                  // fim de verdade: 4 esperas longas sem carregar nada
+        if (!grew) { window.scrollBy({top: -Math.round(window.innerHeight * 0.4), behavior: "smooth"}); await sleep(1200);
+                     window.scrollBy({top: Math.round(window.innerHeight * 0.4), behavior: "smooth"}); await sleep(rnd(dmin, dmax) * 1000); }
       }
     }
     await sleep(1500);
