@@ -214,3 +214,20 @@ def test_facebook_new_layout_items(src):
     it2 = dict(it, text="Se necesita camarero para fin de semana en Alicante, 12€/hora, llamar 611 222 333")
     st = ingest([it, it2], src)
     assert st["new"] == 2
+
+
+def test_reread_is_silent_and_group_modes(src):
+    it = {"platform": "facebook", "url": "https://www.facebook.com/groups/1/user/9/", "author_name": "Marta",
+          "text": "Se busca cuidadora para señora mayor en San Juan, salario 1200 euros, interna", "published": "2 h"}
+    assert ingest([it], src)["new"] == 1
+    n_disc = db.scalar("SELECT COUNT(*) AS n FROM discards")
+    st = ingest([dict(it), dict(it)], src)
+    assert st["new"] == 0 and st["known"] == 2
+    assert db.scalar("SELECT COUNT(*) AS n FROM discards") == n_disc
+    from app.api import _ext_tasks
+    g = [{"id": 1, "name": "g", "url": "https://www.facebook.com/groups/1/", "region": "Alicante",
+          "last_read_at": db.now_iso(), "deep_reads": 3}]
+    t = _ext_tasks({"extension_groups_per_cycle": 5}, [], g, {"last_success_at": None})
+    assert t[0]["deep"] is False and t[0]["max_rounds"] == 40
+    g[0]["deep_reads"] = 1
+    assert _ext_tasks({}, [], g, {"last_success_at": None})[0]["deep"] is True

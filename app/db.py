@@ -218,7 +218,8 @@ CREATE TABLE IF NOT EXISTS extension_events (
 
 
 MIGRATIONS = ["ALTER TABLE fb_groups ADD COLUMN last_read_at TEXT",
-              "ALTER TABLE fb_groups ADD COLUMN last_read_count INTEGER"]
+              "ALTER TABLE fb_groups ADD COLUMN last_read_count INTEGER",
+              "ALTER TABLE fb_groups ADD COLUMN deep_reads INTEGER DEFAULT 0"]
 
 
 def init_schema():

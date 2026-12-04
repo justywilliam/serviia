@@ -15,6 +15,34 @@
   }
   const TIME_RE = /^(\d+\s?(min|m|h|hr|hrs|d|sem|w|s)\.?|ahora|just now|agora|ayer.*|ontem.*|yesterday.*|hoy.*|hoje.*|\d{1,2}\s(de\s)?[a-zç]{3,10}\.?(\s(de\s)?\d{4})?(\sa\s(las\s)?\d{1,2}:\d{2})?)$/i;
 
+  const MONTHS = {jan:0,janeiro:0,ene:0,enero:0,january:0,fev:1,fevereiro:1,feb:1,febrero:1,february:1,mar:2,marco:2,"março":2,marzo:2,march:2,
+    abr:3,abril:3,apr:3,april:3,mai:4,maio:4,may:4,mayo:4,jun:5,junho:5,junio:5,june:5,jul:6,julho:6,julio:6,july:6,ago:7,agosto:7,aug:7,august:7,
+    set:8,setembro:8,sep:8,sept:8,septiembre:8,september:8,out:9,outubro:9,oct:9,octubre:9,october:9,nov:10,novembro:10,noviembre:10,november:10,
+    dez:11,dezembro:11,dic:11,diciembre:11,dec:11,december:11};
+  function headerDate(h) {
+    // devolve o momento (ms) do post a partir do cabeçalho; null se não der para saber
+    if (!h) return null;
+    const t = h.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const now = Date.now();
+    let m = t.match(/(\d{1,2}) de ([a-z]{3,10})(?: de (\d{4}))?(?:\s+(?:as|a las|at)\s+(\d{1,2}):(\d{2}))?/);
+    if (m && MONTHS[m[2]] !== undefined) {
+      const y = m[3] ? +m[3] : new Date().getFullYear();
+      const d = new Date(y, MONTHS[m[2]], +m[1], m[4] ? +m[4] : 12, m[5] ? +m[5] : 0).getTime();
+      return d > now + 86400000 ? new Date(y - 1, MONTHS[m[2]], +m[1]).getTime() : d;
+    }
+    m = t.match(/([a-z]{3,10}) (\d{1,2})(?:, (\d{4}))? at (\d{1,2}):(\d{2})/);
+    if (m && MONTHS[m[1]] !== undefined) return new Date(m[3] ? +m[3] : new Date().getFullYear(), MONTHS[m[1]], +m[2], +m[4], +m[5]).getTime();
+    if (/\b(ontem|ayer|yesterday)\b/.test(t)) return now - 86400000;
+    if (/\b(agora|ahora|just now)\b/.test(t)) return now;
+    m = t.match(/(?:ha|hace|faz)?\s*±?\s*(\d+|um|uma|un|una)\s*(minutos?|min|m|horas?|hrs?|h|dias?|d|semanas?|sem|w)\b/);
+    if (m) {
+      const n = /^\d+$/.test(m[1]) ? +m[1] : 1, u = m[2];
+      const mult = /^(min|m|minuto)/.test(u) ? 60000 : /^h/.test(u) ? 3600000 : /^d/.test(u) ? 86400000 : 604800000;
+      return now - n * mult;
+    }
+    return null;
+  }
+
   function expand(root) {
     root.querySelectorAll('div[role="button"], span[role="button"]').forEach(b => {
       if (SEE_MORE.test((b.innerText || "").trim())) { try { b.click(); } catch {} }
@@ -45,6 +73,11 @@
       text = blocks.sort((a, b) => b.length - a.length)[0] || "";
     }
     text = (text || "").replace(/\s*(…\s*)?(ver m[aá]s|see more|ver mais)\s*$/i, "").trim();
+    // o Facebook descreve cada foto e transcreve o texto dela no "alt" ("imagem de texto que diz ...")
+    const alts = [...post.querySelectorAll("img[alt]")].map(i => (i.getAttribute("alt") || "").trim())
+      .filter(a => a.length > 25 && /(texto|text|dice|diz|says|que diz|que dice)/i.test(a))
+      .map(a => a.replace(/^.*?(que diz|que dice|that says|dice|diz)\s*/i, "").replace(/^["'“]|["'”]$/g, ""));
+    if (alts.length) text = (text ? text + "\n" : "") + "[texto da imagem] " + [...new Set(alts)].join(" | ");
     if (!text || text.length < 10) return null;
     const authorA = post.querySelector(SEL.author);
     // cabeçalho do post (autor, "1 h", "Sexta, 4 de dezembro às 10:57"): o servidor tira a data daqui
@@ -63,6 +96,7 @@
       author_url: authorA ? authorA.href.split("?")[0] : (userLink ? userLink.href.split("?")[0] : null),
       published: published && published.length < 80 && !/^facebook/i.test(published) ? published : null,
       header, group_name: groupName ? groupName.trim().slice(0, 120) : null,
+      _ts: headerDate(header) || headerDate(published),
     };
   }
 
@@ -94,30 +128,37 @@
   }
 
   async function collect(opts = {}) {
+    // Rola o feed até passar da data-limite (opts.cutoff, ms) ou o grupo acabar. Lê post por post.
     configure(opts);
-    const rounds = opts.scroll_rounds ?? 8;
+    const maxRounds = opts.max_rounds ?? opts.scroll_rounds ?? 8;
+    const cutoff = opts.cutoff || 0;
     const [dmin, dmax] = opts.delay_seconds || [4, 9];
     const all = new Map();
-    let idle = 0;
-    for (let i = 0; i <= rounds; i++) {
+    let idle = 0, oldStreak = 0;
+    for (let i = 0; i <= maxRounds; i++) {
       expand(document);
       await sleep(rnd(900, 1600));
       let added = 0;
-      for (const it of extract()) {
+      const batch = extract();
+      for (const it of batch) {
         const k = it.text.slice(0, 120);
         const prev = all.get(k);
-        if (!prev) added++;
-        // guarda a versão mais completa (com link do post e data)
+        if (!prev) {
+          added++;
+          // post fixado no topo pode ser velho: só conta como "passou do limite" se vierem vários seguidos
+          if (cutoff && it._ts && it._ts < cutoff) oldStreak++; else if (it._ts) oldStreak = 0;
+        }
         if (!prev || (!prev.platform_id && it.platform_id) || (!prev.published && it.published)) all.set(k, it);
       }
       idle = added ? 0 : idle + 1;
-      if (idle >= 3) break;               // fim do feed: nada novo em 3 rolagens
-      if (i < rounds) { window.scrollBy({top: window.innerHeight * rnd(0.8, 1.2), behavior: "smooth"}); await sleep(rnd(dmin, dmax) * 1000); }
+      if (cutoff && oldStreak >= 3) break;   // já passou dos dias pedidos
+      if (idle >= 4) break;                  // fim do grupo
+      if (i < maxRounds) { window.scrollBy({top: window.innerHeight * rnd(0.8, 1.2), behavior: "smooth"}); await sleep(rnd(dmin, dmax) * 1000); }
     }
-    // última passada: dá tempo do Facebook preencher os links
     await sleep(1500);
     for (const it of extract()) { const k = it.text.slice(0, 120); const prev = all.get(k); if (prev && !prev.platform_id && it.platform_id) all.set(k, it); }
-    return [...all.values()];
+    // manda só o que está dentro do período (o resto o servidor descartaria de qualquer jeito)
+    return [...all.values()].filter(it => !cutoff || !it._ts || it._ts >= cutoff - 3600000);
   }
 
   async function fill(text) {

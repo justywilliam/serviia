@@ -583,19 +583,22 @@ def _ext_tasks(s, pages, groups, fb, advance=False):
         if advance:
             db.set_setting("ext_group_cursor", (cur + n) % len(groups))
         from datetime import datetime, timedelta, timezone
-        deep = int(s.get("extension_initial_scroll_rounds", 25))
-        light = int(s.get("extension_scroll_rounds", 6))
-        limit_old = datetime.now(timezone.utc) - timedelta(days=int(s.get("initial_days", 3)))
+        from .dates import start_of_day_utc
+        deep_visits = int(s.get("extension_deep_visits", 3))
+        days = int(s.get("initial_days", 3))
         for g in chosen:
-            # 1ª leitura (ou parado há mais de 3 dias): rola fundo e cobre os 3 dias.
-            # Depois: só o que é novo desde a última passada.
             last = g.get("last_read_at")
-            rounds = deep if (not last or datetime.fromisoformat(last) < limit_old) else light
+            stale = (not last) or datetime.fromisoformat(last) < datetime.now(timezone.utc) - timedelta(hours=26)
+            # as primeiras visitas (e quando o grupo ficou parado >1 dia) leem os 3 dias inteiros;
+            # depois, relê todos os posts de HOJE a cada visita
+            deep = (g.get("deep_reads") or 0) < deep_visits or stale
+            cutoff = start_of_day_utc(days - 1 if deep else 0)
             url = g["url"] or ""
             if "facebook.com/groups/" in url:
                 url = url.split("?")[0] + "?sorting_setting=CHRONOLOGICAL"
             group_tasks.append({"type": "group", "id": g["id"], "name": g["name"], "url": g["url"], "open_url": url,
-                                "region": g["region"], "scroll_rounds": rounds, "first_read": rounds == deep})
+                                "region": g["region"], "deep": deep, "cutoff_ms": int(cutoff.timestamp() * 1000),
+                                "max_rounds": int(s.get("extension_max_rounds_deep", 80) if deep else s.get("extension_max_rounds_today", 40))})
     # intercala: 2 grupos, 1 busca, 2 grupos, 1 busca...
     tasks, gi, pi = [], 0, 0
     while gi < len(group_tasks) or pi < len(page_tasks):
@@ -610,7 +613,7 @@ def _ext_tasks(s, pages, groups, fb, advance=False):
 @need_key
 async def ext_config(request):
     s = db.all_settings()
-    groups = db.query("SELECT id, name, url, membership, region, category_slug, last_read_at FROM fb_groups WHERE active=1 ORDER BY id")
+    groups = db.query("SELECT id, name, url, membership, region, category_slug, last_read_at, deep_reads FROM fb_groups WHERE active=1 ORDER BY id")
     # Alicante capital primeiro, depois os pueblos/região
     groups.sort(key=lambda g: (0 if (g["region"] or "").strip().lower() == "alicante" else 1, g["id"]))
     fb = _ext_source("facebook")
@@ -643,8 +646,8 @@ async def ext_ingest(request):
                                        "phase": db.get_setting("phase")})
     st = await run_in_threadpool(ingest, items, src)
     if b.get("group_id"):
-        db.execute("UPDATE fb_groups SET last_read_at=?, last_read_count=? WHERE id=?",
-                   (db.now_iso(), len(items), int(b["group_id"])))
+        db.execute("UPDATE fb_groups SET last_read_at=?, last_read_count=?, deep_reads=COALESCE(deep_reads,0)+? WHERE id=?",
+                   (db.now_iso(), len(items), 1 if b.get("deep") else 0, int(b["group_id"])))
     db.update("search_runs", run_id, {"status": "ok", "finished_at": db.now_iso(), "fetched": st["fetched"],
                                       "new_count": st["new"], "merged": st["merged"], "discarded": st["discarded"],
                                       "error": f"extensão: {b.get('page') or ''}"[:300]})

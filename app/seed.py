@@ -29,7 +29,10 @@ DEFAULT_SETTINGS = {
                       "detalhe": 10, "categoria": 5},
     "ai_classification": "auto",           # auto (usa IA se houver chave) | regras | ia
     "extension_scroll_rounds": 6,               # visitas seguintes: só o que é novo
-    "extension_initial_scroll_rounds": 25,      # 1ª visita ao grupo: rola fundo e cobre 3 dias
+    "extension_initial_scroll_rounds": 25,
+    "extension_deep_visits": 3,                 # nº de leituras completas (3 dias) por grupo antes de passar a ler só o dia
+    "extension_max_rounds_deep": 80,            # limite de rolagens numa leitura de 3 dias
+    "extension_max_rounds_today": 40,           # limite de rolagens na leitura do dia
     "extension_delay_seconds": [2.5, 5],
     "extension_groups_per_cycle": 100,
     "extension_pages_per_cycle": 100,

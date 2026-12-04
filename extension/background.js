@@ -43,15 +43,16 @@ async function collectGroup(g, conf) {
   try {
     await waitLoad(tab.id);
     await sleep(rnd(3000, 6000));
-    const rounds = g.scroll_rounds ?? conf.scroll_rounds;
-    const items = await runInTab(tab.id, (o) => window.__serviia.collect(o), [{scroll_rounds: rounds, delay_seconds: conf.delay_seconds, selectors: conf.selectors}]) || [];
+    const items = await runInTab(tab.id, (o) => window.__serviia.collect(o), [{
+      max_rounds: g.max_rounds ?? g.scroll_rounds ?? conf.scroll_rounds, cutoff: g.cutoff_ms || 0,
+      delay_seconds: conf.delay_seconds, selectors: conf.selectors}]) || [];
     items.forEach(i => { i.group_name = i.group_name || g.name; if (g.region && !i.location_hint) i.location_hint = null; });
     if (!items.length) {
       await report("warn", `Nenhum post lido em ${g.name}`, g.url);
-      await call("/ext/ingest", {method: "POST", body: {platform: "facebook", items: [], page: g.name, group_id: g.id}}).catch(() => {});
+      await call("/ext/ingest", {method: "POST", body: {platform: "facebook", items: [], page: g.name, group_id: g.id, deep: !!g.deep}}).catch(() => {});
       return {fetched: 0};
     }
-    return await call("/ext/ingest", {method: "POST", body: {platform: "facebook", items, page: g.name, group_id: g.id}});
+    return await call("/ext/ingest", {method: "POST", body: {platform: "facebook", items, page: g.name, group_id: g.id, deep: !!g.deep}});
   } finally {
     try { await chrome.tabs.remove(tab.id); } catch {}
   }

@@ -116,6 +116,17 @@ def find_existing(item, canon):
                    (item.get("platform"), str(item["platform_id"])))
         if r:
             return r["opportunity_id"], "id_da_plataforma"
+    # mesmo texto da mesma pessoa já gravado = o mesmo post relido (não é novo, não é descarte)
+    th = text_hash(f"{item.get('title') or ''}\n{item.get('text') or ''}".strip())
+    if th:
+        r = db.one("SELECT o.id FROM opportunities o JOIN opportunity_sources os ON os.opportunity_id=o.id "
+                   "WHERE o.text_hash=? AND os.url=? LIMIT 1", (th, item.get("url") or ""))
+        if r:
+            return r["id"], "relido"
+        r = db.one("SELECT id FROM discards WHERE url=? AND excerpt=? LIMIT 1",
+                   (item.get("url") or "", (item.get("text") or "")[:600]))
+        if r:
+            return -1, "ja_descartado"
     if canon and not re.search(r"/groups/[^/]+/user/\d+", canon):  # link da pessoa ≠ link do post
         r = db.one("SELECT opportunity_id FROM opportunity_sources WHERE canonical_url=?", (canon,))
         if r:
@@ -184,6 +195,8 @@ def process(ctx, item):
 
     # já conhecida (mesmo post recapturado) → só atualiza se mudou
     existing, how = find_existing(item, canon)
+    if existing == -1:
+        return "conhecida", None
     if existing:
         o = db.one("SELECT text FROM opportunities WHERE id=?", (existing,))
         if o and normalize(o["text"]) != normalize(text) and len(text) > len(o["text"] or ""):
