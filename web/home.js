@@ -1,12 +1,13 @@
-/* SERVIIA Home — painel simples de anúncios de aluguel */
+/* SERVIIA Home — painel de anúncios de aluguel */
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const TIPOS = [["", "Todos os tipos"], ["home-quarto", "Quartos"], ["home-estudio", "Estúdios"], ["home-1", "1 quarto"],
-  ["home-2", "2 quartos"], ["home-3", "3 quartos"], ["home-4", "4+ quartos"], ["home-outros", "Piso/casa (sem nº)"]];
-const TIPO = Object.fromEntries(TIPOS);
-let F = {page: 1}, TAB = "list";
-const fmt = iso => iso ? new Date(iso).toLocaleString("pt-BR", {timeZone: "Europe/Madrid", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) : "—";
+const SECTOR_ICON = {"home-quarto": "🛏️", "home-estudio": "🏠", "home-1": "1️⃣", "home-2": "2️⃣", "home-3": "3️⃣", "home-4": "4️⃣", "home-outros": "🏢"};
+const SHORT = {"home-quarto": "Quarto", "home-estudio": "Estúdio", "home-1": "Piso · 1 quarto", "home-2": "Piso · 2 quartos",
+  "home-3": "Piso · 3 quartos", "home-4": "Piso · 4+ quartos", "home-outros": "Piso / casa"};
+let F = {category: "", city: "", term: "", freshness: "recentes", order: "recentes", page: 1};
+let SUMMARY = null;
+
 function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.remove("hidden"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.add("hidden"), 3000); }
 async function api(path, opt = {}) {
   const r = await fetch("/api" + path, {method: opt.method || "GET", headers: {"Content-Type": "application/json"}, body: opt.body ? JSON.stringify(opt.body) : undefined});
@@ -14,94 +15,145 @@ async function api(path, opt = {}) {
   const d = await r.json(); if (!r.ok) { toast(d.error || "Erro"); throw new Error(d.error); } return d;
 }
 const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== "" && v != null));
+function ago(iso) {
+  if (!iso) return "data não informada";
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (m < 60) return `há ${Math.max(1, m)} min`; if (m < 1440) return `há ${Math.round(m / 60)} h`;
+  const d = Math.round(m / 1440); return d === 1 ? "ontem" : `há ${d} dias`;
+}
+const cityOf = loc => (["Elche", "Torrellano", "Arenales del Sol", "La Marina (Elche)"].includes(loc) ? "Elche" : ["Torrevieja", "Los Balcones"].includes(loc) ? "Torrevieja" : "Alicante");
 
+/* ---------- robô ---------- */
 async function engine() {
-  const s = await api("/engine/status");
-  $("#eng").textContent = {rodando: "🟢 rodando", pausado: "🟡 pausado", parado: "⚪ parado"}[s.state] || s.state;
+  try { const s = await api("/engine/status");
+    $("#eng").textContent = {rodando: "🟢 Robô rodando", pausado: "🟡 Robô pausado", parado: "⚪ Robô parado"}[s.state] || s.state; } catch {}
 }
-$$("[data-eng]").forEach(b => b.onclick = async () => { await api("/engine/" + b.dataset.eng, {method: "POST", body: {}}); toast("OK"); engine(); });
-$$(".tabs a").forEach(a => a.onclick = () => { TAB = a.dataset.tab; $$(".tabs a").forEach(x => x.classList.toggle("on", x === a)); render(); });
+$$("[data-eng]").forEach(b => b.onclick = async () => {
+  const a = b.dataset.eng;
+  if (a === "stop" && !confirm("Parar o robô? O que já foi lido vai para o painel e a próxima vez começa do zero.")) return;
+  await api("/engine/" + a, {method: "POST", body: {}});
+  toast({start: "Robô iniciado", pause: "Pausado — o Iniciar continua daqui", restart: "Recomeçando do zero", stop: "Parando…"}[a]); engine();
+});
 
-async function kpis() {
-  const s = await api("/stats?module=home");
-  const ph = await api("/opportunities?module=home&only_phone=1&size=1");
-  $("#kpis").innerHTML = [[s.total, "Anúncios no total"], [s.today, "Encontrados hoje"], [s.unseen, "Novos não vistos"],
-    [ph.total, "Com telefone"], [s.by_freshness.hoje, "Publicados hoje"]].map(([v, l]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join("");
-  return s;
+/* ---------- menu lateral ---------- */
+function navItem(label, n, on, data) {
+  return `<a class="sec ${on ? "on" : ""}" ${Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(" ")}><span>${label}</span><span class="n">${n}</span></a>`;
 }
-
-async function renderList() {
-  const s = await kpis();
-  $("#body").innerHTML = `<div class="hfilters">
-    <input id="fq" placeholder="Buscar no texto…" value="${esc(F.q || "")}">
-    <select id="fcategory">${TIPOS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
-    <select id="flocation"><option value="">Todas as zonas</option>${s.by_location.map(l => `<option>${esc(l.k)}</option>`).join("")}</select>
-    <input id="fprice_max" type="number" placeholder="Preço máx. €" value="${esc(F.price_max || "")}">
-    <select id="ffreshness"><option value="recentes">Últimos 3 dias</option><option value="hoje">Hoje</option><option value="ontem">Ontem</option></select>
-    <label class="row" style="color:var(--ink)"><input type="checkbox" id="fonly_phone" style="width:auto" ${F.only_phone ? "checked" : ""}> Só com telefone</label>
-  </div><div id="list"></div>`;
-  for (const k of ["category", "location", "freshness"]) $("#f" + k).value = F[k] || "";
-  const upd = () => { F = {page: 1, q: $("#fq").value, category: $("#fcategory").value, location: $("#flocation").value,
-    price_max: $("#fprice_max").value, freshness: $("#ffreshness").value || "recentes", only_phone: $("#fonly_phone").checked ? "1" : ""}; loadList(); };
-  $$("#body select, #fonly_phone, #fprice_max").forEach(e => e.onchange = upd);
-  let t; $("#fq").oninput = () => { clearTimeout(t); t = setTimeout(upd, 350); };
-  loadList();
+function renderSide() {
+  const s = SUMMARY;
+  $("#sectors").innerHTML = navItem("📋 Todos", s.total, !F.category, {cat: ""}) +
+    s.categories.map(c => navItem(`${SECTOR_ICON[c.slug]} ${esc(c.name)}`, c.n, F.category === c.slug, {cat: c.slug})).join("");
+  $("#cities").innerHTML = navItem("Todas", s.total, !F.city, {city: ""}) +
+    Object.entries(s.cities).map(([c, n]) => navItem(c === "Alicante" ? "Alicante e arredores" : c, n, F.city === c, {city: c})).join("");
+  $("#terms").innerHTML = navItem("Todos", s.total, !F.term, {term: ""}) +
+    navItem("Longa duração", s.terms.longa || 0, F.term === "longa", {term: "longa"}) + navItem("Temporada", s.terms.temporada || 0, F.term === "temporada", {term: "temporada"});
+  $$(".side [data-cat]").forEach(a => a.onclick = () => { F.category = a.dataset.cat; F.page = 1; showList(); });
+  $$(".side [data-city]").forEach(a => a.onclick = () => { F.city = a.dataset.city; F.page = 1; showList(); });
+  $$(".side [data-term]").forEach(a => a.onclick = () => { F.term = a.dataset.term; F.page = 1; showList(); });
 }
 
-async function loadList() {
-  const d = await api("/opportunities?" + new URLSearchParams(clean({...F, module: "home", size: 30, order: "recentes"})));
+/* ---------- lista ---------- */
+async function showList() {
+  $("#viewList").classList.remove("hidden"); $("#viewSources").classList.add("hidden");
+  SUMMARY = await api("/home/summary?" + new URLSearchParams(clean({freshness: F.freshness})));
+  renderSide();
+  $("#stats").innerHTML = [[SUMMARY.total, "Anúncios (período)"], [SUMMARY.today, "Encontrados hoje"], [SUMMARY.unseen, "Ainda não vistos"], [SUMMARY.with_phone, "Com telefone"]]
+    .map(([v, l]) => `<div class="stat"><div class="v">${v}</div><div class="l">${l}</div></div>`).join("");
+  const sec = SUMMARY.categories.find(c => c.slug === F.category);
+  $("#title").textContent = (sec ? sec.name : "Todos os anúncios") + (F.city ? ` · ${F.city}` : "") + (F.term === "temporada" ? " · temporada" : F.term === "longa" ? " · longa duração" : "");
+  loadGrid();
+}
+
+async function loadGrid() {
+  const d = await api("/opportunities?" + new URLSearchParams(clean({module: "home", size: 24, page: F.page, order: F.order, freshness: F.freshness,
+    category: F.category, city: F.city, term: F.term, q: F.q, price_min: F.price_min, price_max: F.price_max, only_phone: F.only_phone})));
+  $("#count").textContent = `${d.total} anúncio${d.total === 1 ? "" : "s"}`;
+  $("#grid").innerHTML = d.items.map(card).join("") ||
+    `<div class="empty"><div style="font-size:30px">🏠</div><b>Nenhum anúncio aqui ainda</b><br>Deixe o robô rodando: os anúncios aparecem conforme os grupos e portais são lidos.</div>`;
   const pages = Math.max(1, Math.ceil(d.total / d.size));
-  $("#list").innerHTML = `<p class="muted">${d.total} anúncios</p>` + (d.items.map(o => {
-    const tel = o.phone ? o.phone.replace(/\s/g, "") : "";
-    return `<div class="hcard ${o.seen ? "" : "unseen"}">
-      <div class="htop"><div><b>${esc(TIPO[o.category_slug] || "Aluguel")}</b>${o.rooms ? ` · ${o.rooms} quartos` : ""} · ${esc(o.location_name || "zona não informada")}
-        <div class="muted" style="font-size:12px">${esc(o.platform)} · publicado ${fmt(o.published_at)} · encontrado ${fmt(o.discovered_at)}${o.author_name ? " · " + esc(o.author_name) : ""}</div></div>
-        <div class="hprice">${o.price ? o.price + " €" : "—"}</div></div>
-      <div class="htext" id="t${o.id}">${esc(o.text)}</div>
-      <div class="hacts">
-        ${o.text.length > 300 ? `<a data-more="${o.id}">ver texto completo</a>` : ""}
-        ${tel ? `<a class="btn sm" href="tel:${esc(tel)}">📞 ${esc(o.phone)}</a><a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/${esc(tel.replace("+", ""))}">WhatsApp</a>` : ""}
-        ${o.author_url ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(o.author_url)}">👤 Perfil</a>` : ""}
-        ${o.url && o.url.startsWith("http") ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(o.url)}">🔗 Anúncio</a>` : ""}
-        <span style="flex:1"></span><button class="btn sm" data-bad="${o.id}" title="Não é anúncio de aluguel — o robô aprende">👎</button>
-      </div></div>`; }).join("") || `<div class="card muted">Nenhum anúncio ainda. Deixe o robô rodando — eles aparecem conforme os grupos e portais são lidos.</div>`) +
-    `<div class="pager"><button class="btn sm" id="pp" ${d.page <= 1 ? "disabled" : ""}>‹</button> ${d.page}/${pages} <button class="btn sm" id="pn" ${d.page >= pages ? "disabled" : ""}>›</button></div>`;
-  $("#pp").onclick = () => { F.page--; loadList(); }; $("#pn").onclick = () => { F.page++; loadList(); };
-  $("#list").onclick = async e => {
-    if (e.target.dataset.more) { $("#t" + e.target.dataset.more).classList.toggle("open"); }
-    if (e.target.dataset.bad) { await api(`/opportunities/${e.target.dataset.bad}/feedback`, {method: "POST", body: {label: "ruim"}}); toast("Removido. O robô vai barrar parecidos."); loadList(); }
-  };
-  // marca como vistos os que apareceram
-  d.items.filter(o => !o.seen).forEach(o => api("/opportunities/" + o.id).catch(() => {}));
+  $("#pager").innerHTML = pages > 1 ? `<button class="ebtn" id="pp" ${F.page <= 1 ? "disabled" : ""}>‹ Anterior</button><span class="muted">página ${F.page} de ${pages}</span><button class="ebtn" id="pn" ${F.page >= pages ? "disabled" : ""}>Próxima ›</button>` : "";
+  if ($("#pp")) { $("#pp").onclick = () => { F.page--; loadGrid(); scrollTo(0, 0); }; $("#pn").onclick = () => { F.page++; loadGrid(); scrollTo(0, 0); }; }
+  d.items.filter(o => !o.seen).forEach(o => api("/opportunities/" + o.id).catch(() => {}));  // marca como visto
 }
 
-async function renderSources() {
-  $("#kpis").innerHTML = "";
+function card(o) {
+  const tel = (o.phone || "").replace(/\s/g, "");
+  const kind = o.category_slug === "home-quarto" ? "quarto" : o.category_slug === "home-estudio" ? "estudio" : "piso";
+  const name = o.author_name || (o.platform === "facebook" ? "Anunciante do Facebook" : o.platform);
+  const src = o.platform === "facebook" ? `Facebook${o.source_label ? " · " + o.source_label : ""}` : o.platform === "whatsapp" ? `WhatsApp${o.source_label ? " · " + o.source_label : ""}` : o.platform;
+  const long = (o.text || "").length > 380;
+  return `<article class="card ${o.seen ? "" : "new"}">
+    <div class="c-head">
+      <div>
+        <div class="badges"><span class="b ${kind}">${SECTOR_ICON[o.category_slug] || ""} ${esc(SHORT[o.category_slug] || "Aluguel")}</span>
+          ${o.rental_term === "temporada" ? `<span class="b temp">Temporada</span>` : ""}${o.seen ? "" : `<span class="b novo">Novo</span>`}</div>
+        <div class="c-where">📍 ${esc(o.location_name || cityOf(o.location_name))}${o.location_name && cityOf(o.location_name) !== o.location_name ? `, ${cityOf(o.location_name)}` : ""}</div>
+        <div class="c-meta">🕒 publicado ${ago(o.published_at || o.discovered_at)}${o.rooms && kind !== "quarto" ? ` · ${o.rooms} quarto${o.rooms > 1 ? "s" : ""}` : ""}${o.rooms && kind === "quarto" ? ` · piso de ${o.rooms} quartos` : ""}</div>
+      </div>
+      <div class="price">${o.price ? `<div class="v">${o.price.toLocaleString("es-ES")} €</div><div class="u">${o.rental_term === "temporada" ? "por mês · temporada" : "por mês"}</div>` : `<div class="none">preço<br>não informado</div>`}</div>
+    </div>
+    <div class="c-text ${long ? "long" : ""}" id="t${o.id}">${esc(o.text)}</div>
+    ${long ? `<a class="more" data-more="${o.id}">Ver texto completo ▾</a>` : ""}
+    <div class="contact">
+      <div class="who"><div class="avatar">${esc((name || "?").trim()[0] || "?").toUpperCase()}</div>
+        <div><div class="nm">${esc(name)}</div><div class="src">${esc(src)}</div></div></div>
+      <div class="cbtns">
+        ${tel ? `<a class="cb call" href="tel:${esc(tel)}">📞 ${esc(o.phone)}</a><a class="cb wa" target="_blank" rel="noopener" href="https://wa.me/${esc(tel.replace("+", ""))}">WhatsApp</a>`
+              : `<span class="nophone">Sem telefone no anúncio — contato pelo perfil</span>`}
+        ${o.author_url ? `<a class="cb" target="_blank" rel="noopener" href="${esc(o.author_url)}">👤 Perfil</a>` : ""}
+        ${o.url && o.url.startsWith("http") && !o.url.includes("web.whatsapp.com") ? `<a class="cb" target="_blank" rel="noopener" href="${esc(o.url)}">🔗 Ver anúncio</a>` : ""}
+        <button class="cb bad" data-bad="${o.id}" title="Não é anúncio de aluguel — o robô aprende e barra parecidos">👎</button>
+      </div>
+    </div>
+  </article>`;
+}
+
+$("#grid").onclick = async e => {
+  const m = e.target.dataset.more;
+  if (m) { const t = $("#t" + m); t.classList.toggle("open"); e.target.textContent = t.classList.contains("open") ? "Mostrar menos ▴" : "Ver texto completo ▾"; }
+  const b = e.target.dataset.bad;
+  if (b) { await api(`/opportunities/${b}/feedback`, {method: "POST", body: {label: "ruim"}}); toast("Removido. O robô vai barrar parecidos."); showList(); }
+};
+let deb;
+$("#fq").oninput = () => { clearTimeout(deb); deb = setTimeout(() => { F.q = $("#fq").value; F.page = 1; loadGrid(); }, 350); };
+$("#fmin").onchange = () => { F.price_min = $("#fmin").value; F.page = 1; loadGrid(); };
+$("#fmax").onchange = () => { F.price_max = $("#fmax").value; F.page = 1; loadGrid(); };
+$("#ffresh").onchange = () => { F.freshness = $("#ffresh").value; F.page = 1; showList(); };
+$("#ford").onchange = () => { F.order = $("#ford").value; F.page = 1; loadGrid(); };
+$("#fphone").onchange = () => { F.only_phone = $("#fphone").checked ? "1" : ""; F.page = 1; loadGrid(); };
+
+/* ---------- fontes ---------- */
+$("#goSources").onclick = showSources;
+async function showSources() {
+  $("#viewList").classList.add("hidden"); const v = $("#viewSources"); v.classList.remove("hidden");
+  $$(".sec").forEach(a => a.classList.remove("on"));
   const [srcs, groups] = await Promise.all([api("/sources"), api("/fb_groups")]);
   const hs = srcs.filter(s => s.module === "home"), hg = groups.filter(g => g.module === "home");
   const wa = hs.find(s => (s.config || {}).platform === "whatsapp");
-  $("#body").innerHTML = `
-  <div class="card" style="margin-bottom:14px"><h2>WhatsApp (grupos)</h2>
-    <p class="muted">Fica <b>${wa && wa.active ? "LIGADO" : "DESLIGADO"}</b>. Para usar: deixe o WhatsApp Web (web.whatsapp.com) logado no Chrome da extensão, escreva abaixo o nome exato de cada grupo (um por linha) e ligue.</p>
-    <textarea id="waGroups" placeholder="Alquiler Alicante&#10;Pisos Elche">${esc(((wa && wa.config.groups) || []).join("\n"))}</textarea>
-    <div class="row" style="margin-top:8px"><button class="btn" id="waSave">Salvar grupos</button><button class="btn ${wa && wa.active ? "danger" : "primary"}" id="waTog">${wa && wa.active ? "Desligar WhatsApp" : "Ligar WhatsApp"}</button></div></div>
-  <div class="card" style="margin-bottom:14px"><h2>Portais e sites (${hs.filter(s => s.config.platform !== "whatsapp").reduce((a, s) => a + (s.config.urls || []).length, 0)} buscas)</h2>
-    ${hs.filter(s => s.config.platform !== "whatsapp").map(s => `<p class="muted">${esc(s.notes || "")}</p><textarea data-urls="${s.id}" style="min-height:160px">${esc((s.config.urls || []).join("\n"))}</textarea>
-      <div class="row" style="margin-top:8px"><button class="btn" data-saveurls="${s.id}">Salvar buscas</button></div>`).join("")}</div>
-  <div class="card"><h2>Grupos do Facebook (${hg.length})</h2>
-    ${hg.map(g => `<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0">
-      <span><a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.name)}</a> <span class="tag">${esc(g.region || "")}</span></span>
-      <button class="btn sm" data-gtog="${g.id}" data-on="${g.active}">${g.active ? "Ligado" : "Desligado"}</button></div>`).join("")}
-    <div class="row" style="margin-top:10px"><input id="gUrl" placeholder="Link do grupo do Facebook"><input id="gName" placeholder="Nome"><select id="gReg" style="width:auto"><option>Alicante</option><option>Elche</option><option>Torrevieja</option></select><button class="btn primary" id="gAdd">Adicionar</button></div></div>`;
-  $("#waSave").onclick = async () => { await api("/sources/" + wa.id, {method: "PATCH", body: {config: {...wa.config, groups: $("#waGroups").value.split("\n").map(x => x.trim()).filter(Boolean)}}}); toast("Grupos salvos"); };
-  $("#waTog").onclick = async () => { await api("/sources/" + wa.id, {method: "PATCH", body: {active: wa.active ? 0 : 1, status: wa.active ? "identificado" : "em_analise"}}); renderSources(); };
-  $$("[data-saveurls]").forEach(b => b.onclick = async () => { const s = hs.find(x => x.id == b.dataset.saveurls);
+  const portals = hs.filter(s => Array.isArray((s.config || {}).urls));
+  v.innerHTML = `
+  <div class="result-head"><h1>Fontes do Home</h1><a class="muted" id="back">← voltar aos anúncios</a></div>
+  <div class="panel"><h2>💬 WhatsApp (grupos) — ${wa && wa.active ? "<span style='color:var(--green)'>LIGADO</span>" : "<span class='muted'>DESLIGADO</span>"}</h2>
+    <p class="muted">Para usar: deixe o WhatsApp Web (web.whatsapp.com) logado no número dedicado, no Chrome da extensão. Escreva o nome exato de cada grupo (um por linha) e ligue.</p>
+    <textarea id="waGroups" placeholder="Alquiler Alicante&#10;Habitaciones Elche">${esc(((wa && wa.config.groups) || []).join("\n"))}</textarea>
+    <div style="margin-top:10px;display:flex;gap:8px"><button class="ebtn" id="waSave">Salvar grupos</button>
+      <button class="ebtn ${wa && wa.active ? "stop" : "go"}" id="waTog">${wa && wa.active ? "Desligar WhatsApp" : "Ligar WhatsApp"}</button></div></div>
+  ${portals.map(s => `<div class="panel"><h2>🌐 Portais e sites (${(s.config.urls || []).length} buscas)</h2><p class="muted">${esc(s.notes || "")}</p>
+    <textarea data-urls="${s.id}" style="min-height:200px">${esc((s.config.urls || []).join("\n"))}</textarea>
+    <div style="margin-top:10px"><button class="ebtn" data-saveurls="${s.id}">Salvar buscas</button></div></div>`).join("")}
+  <div class="panel"><h2>👥 Grupos do Facebook (${hg.length})</h2>
+    ${hg.map(g => `<div class="grow"><span><a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.name)}</a> <span class="muted">· ${esc(g.region || "")}</span></span>
+      <button class="ebtn ${g.active ? "go" : ""}" data-gtog="${g.id}" data-on="${g.active}">${g.active ? "Ligado" : "Desligado"}</button></div>`).join("")}
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><input id="gUrl" placeholder="Link do grupo do Facebook" style="flex:2"><input id="gName" placeholder="Nome do grupo" style="flex:1">
+      <select id="gReg"><option>Alicante</option><option>Elche</option><option>Torrevieja</option></select><button class="ebtn go" id="gAdd">Adicionar grupo</button></div></div>`;
+  $("#back").onclick = showList;
+  $("#waSave").onclick = async () => { await api("/sources/" + wa.id, {method: "PATCH", body: {config: {...wa.config, groups: $("#waGroups").value.split("\n").map(x => x.trim()).filter(Boolean)}}}); toast("Grupos do WhatsApp salvos"); };
+  $("#waTog").onclick = async () => { await api("/sources/" + wa.id, {method: "PATCH", body: {active: wa.active ? 0 : 1, status: wa.active ? "identificado" : "em_analise"}}); showSources(); };
+  $$("[data-saveurls]").forEach(b => b.onclick = async () => { const s = portals.find(x => x.id == b.dataset.saveurls);
     await api("/sources/" + s.id, {method: "PATCH", body: {config: {...s.config, urls: $(`[data-urls="${s.id}"]`).value.split("\n").map(x => x.trim()).filter(Boolean)}}}); toast("Buscas salvas"); });
-  $$("[data-gtog]").forEach(b => b.onclick = async () => { await api("/fb_groups/" + b.dataset.gtog, {method: "PATCH", body: {active: b.dataset.on == "1" ? 0 : 1}}); renderSources(); });
+  $$("[data-gtog]").forEach(b => b.onclick = async () => { await api("/fb_groups/" + b.dataset.gtog, {method: "PATCH", body: {active: b.dataset.on == "1" ? 0 : 1}}); showSources(); });
   $("#gAdd").onclick = async () => { const url = $("#gUrl").value.trim(); if (!url) return;
-    await api("/fb_groups", {method: "POST", body: {name: $("#gName").value || url, url, region: $("#gReg").value, membership: "terceiro", active: 1, module: "home"}}); renderSources(); };
+    await api("/fb_groups", {method: "POST", body: {name: $("#gName").value || url, url, region: $("#gReg").value, membership: "terceiro", active: 1, module: "home"}}); toast("Grupo adicionado"); showSources(); };
 }
 
-function render() { (TAB === "list" ? renderList : renderSources)(); }
-F.freshness = "recentes";
-engine(); render(); setInterval(engine, 15000);
+engine(); showList(); setInterval(engine, 15000);

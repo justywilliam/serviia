@@ -16,6 +16,7 @@ def test_home_rules():
     assert (c["category_slug"], c["intent"], c["price"]) == ("home-3", "aluga", 850)
     assert C("Estudio en alquiler en Torrevieja, 600 € al mes")["category_slug"] == "home-estudio"
     assert C("Alquilo casa de 5 dormitorios en El Campello 1500€/mes")["category_slug"] == "home-4"
+    assert C("Alquilo casa de 4 habitaciones en El Campello, 1.400€/mes")["price"] == 1400
     assert C("Busco habitación en Alicante para estudiante, presupuesto 300€")["intent"] == "procura_casa"
     assert C("Se vende piso de 4 habitaciones en Elche, 120.000 €")["intent"] == "venda"
     c = C("Alquilo apartamento de 2 habitaciones en Benidorm 900€/mes")
@@ -25,7 +26,15 @@ def test_home_rules():
     assert C("Alugo quarto em Alicante, 300 euros por mês, contas incluídas")["category_slug"] == "home-quarto"
     c = C("Room available in shared flat, Playa de San Juan, 400€/month")
     assert (c["category_slug"], c["intent"]) == ("home-quarto", "aluga")
-    assert C("Apartamento vacacional Alicante 80€ por noche")["intent"] == "temporada"
+    assert C("Apartamento vacacional Alicante 80€ por noche")["intent"] == "por_noite"
+    c = C("Alquiler de temporada en Torrevieja, piso 2 dormitorios de septiembre a junio, 650€/mes")
+    assert (c["intent"], c["term"], c["category_slug"]) == ("aluga", "temporada", "home-2")
+    for t in ["Tengo una habitación libre en San Blas, 320€ gastos incluidos", "Busco inquilina para habitación en Elche 280€",
+              "Habitación en alquiler zona Benalúa, 350 euros", "Ofrezco habitación para chica en Carolinas",
+              "Se arrienda cuarto en Alicante centro 300€", "Temos quarto para alugar em Alicante 300 euros",
+              "Looking for a flatmate in Playa de San Juan, room 450€", "Piso para compartir en San Vicente, disponible desde enero 290€"]:
+        c = C(t)
+        assert c["intent"] == "aluga" and c["category_slug"] == "home-quarto", t
 
 
 def test_home_pipeline_separate_from_services():

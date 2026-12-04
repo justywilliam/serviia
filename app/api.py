@@ -137,6 +137,30 @@ async def stats(request):
 
 
 @need_user
+async def home_summary(request):
+    """Contagens para o painel Home: por setor, cidade e tipo de aluguel (respeitando o período escolhido)."""
+    from .home import CATEGORIES, city_of
+    p = dict(request.query_params)
+    p["module"] = "home"
+    base = {k: v for k, v in p.items() if k in ("module", "freshness")}
+    where, args = _opp_filters(base)
+    rows = db.query(f"SELECT category_slug, location_name, COALESCE(rental_term,'longa') AS term, phone, seen, discovered_at "
+                    f"FROM opportunities WHERE {where}", args)
+    today = start_of_day_utc(0).isoformat()
+    cat = {slug: 0 for slug, _ in CATEGORIES}
+    city = {"Alicante": 0, "Elche": 0, "Torrevieja": 0}
+    term = {"longa": 0, "temporada": 0}
+    for r in rows:
+        cat[r["category_slug"]] = cat.get(r["category_slug"], 0) + 1
+        city[city_of(r["location_name"])] += 1
+        term[r["term"]] = term.get(r["term"], 0) + 1
+    return J({"total": len(rows), "today": sum(1 for r in rows if r["discovered_at"] >= today),
+              "unseen": sum(1 for r in rows if not r["seen"]), "with_phone": sum(1 for r in rows if r["phone"]),
+              "categories": [{"slug": s_, "name": n, "n": cat.get(s_, 0)} for s_, n in CATEGORIES],
+              "cities": city, "terms": term})
+
+
+@need_user
 async def engine_ctl(request):
     act = request.path_params["action"]
     b = await body(request)
@@ -166,6 +190,19 @@ def _opp_filters(p):
         args.append(int(p["price_min"]))
     if p.get("only_phone") == "1":
         where.append("phone IS NOT NULL")
+    if p.get("city"):
+        from .home import CITY_GROUPS
+        others = [l for ls in CITY_GROUPS.values() for l in ls]
+        if p["city"] in CITY_GROUPS:
+            locs = CITY_GROUPS[p["city"]]
+            where.append(f"location_name IN ({','.join('?' * len(locs))})")
+            args += locs
+        else:
+            where.append(f"(location_name IS NULL OR location_name NOT IN ({','.join('?' * len(others))}))")
+            args += others
+    if p.get("term"):
+        where.append("COALESCE(rental_term,'longa')=?")
+        args.append(p["term"])
     for col, key in (("category_slug", "category"), ("location_name", "location"), ("platform", "platform"),
                      ("status", "status"), ("intent", "intent")):
         if p.get(key):
@@ -196,6 +233,7 @@ def _opp_filters(p):
 
 
 ORDERS = {"recentes": "COALESCE(published_at, discovered_at) DESC", "descoberta": "discovered_at DESC",
+          "preco_asc": "price IS NULL, price ASC", "preco_desc": "price IS NULL, price DESC",
           "score": "score DESC, discovered_at DESC"}
 
 
@@ -208,7 +246,7 @@ async def opportunities(request):
     order = ORDERS.get(p.get("order"), ORDERS["recentes"])
     total = db.scalar(f"SELECT COUNT(*) AS n FROM opportunities WHERE {where}", args)
     rows = db.query(f"SELECT id, category_slug, subcategory_slug, service_label, intent, intent_conf, urgency, title, "
-                    f"SUBSTR(text,1,1200) AS text, author_name, author_url, phone, platform, url, location_name, published_at, price, rooms, "
+                    f"SUBSTR(text,1,1200) AS text, author_name, author_url, phone, platform, url, location_name, published_at, price, rooms, rental_term, source_label, "
                     f"date_certainty, discovered_at, score, status, seen, duplicates_count, language "
                     f"FROM opportunities WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
                     args + [size, (page - 1) * size])
@@ -780,6 +818,7 @@ routes = [
     Route("/api/logout", logout, methods=["POST"]),
     Route("/api/me", me),
     Route("/api/stats", stats),
+    Route("/api/home/summary", home_summary),
     Route("/api/engine/{action}", engine_ctl, methods=["GET", "POST"]),
     Route("/api/opportunities", opportunities),
     Route("/api/opportunities.csv", opportunities_csv),

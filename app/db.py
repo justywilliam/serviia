@@ -226,6 +226,8 @@ MIGRATIONS = ["ALTER TABLE fb_groups ADD COLUMN last_read_at TEXT",
               "ALTER TABLE opportunities ADD COLUMN module TEXT DEFAULT 'servicos'",
               "ALTER TABLE opportunities ADD COLUMN price INTEGER",
               "ALTER TABLE opportunities ADD COLUMN rooms INTEGER",
+              "ALTER TABLE opportunities ADD COLUMN rental_term TEXT",
+              "ALTER TABLE opportunities ADD COLUMN source_label TEXT",
               "CREATE INDEX IF NOT EXISTS ix_opp_module ON opportunities(module)"]
 
 

@@ -20,7 +20,7 @@ $("#save").onclick = async () => {
   send({type: "reschedule"});
 };
 $("#cycle").onclick = async () => { out("Rodando ciclo… (as abas abrem em segundo plano)"); const r = await send({type: "cycle"}); load(); if (r && r.errors && r.errors.length) out("Erros: " + r.errors.join("; ")); };
-$("#stop").onclick = async () => { await send({type: "stop"}); out("Parado. Para voltar: clique em Iniciar no painel ou em Rodar ciclo agora."); };
+$("#stop").onclick = async () => { await send({type: "stop"}); out("Parando… o que já foi lido está sendo enviado ao painel. Para voltar: Iniciar no painel."); };
 $("#capture").onclick = async () => { out("Capturando…"); const r = await send({type: "captureTab"}); out(r.error ? "Erro: " + r.error : `Lidos ${r.fetched} · novas ${r.new || 0} · fundidas ${r.merged || 0} · descartadas ${r.discarded || 0}`); };
 $("#pend").onclick = async e => {
   const id = Number(e.target.dataset.ok || e.target.dataset.no); if (!id) return;

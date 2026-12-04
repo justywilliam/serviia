@@ -43,15 +43,27 @@ async function trackTab(id, add) {
   await save({workTabs: add ? [...workTabs, id] : workTabs.filter(x => x !== id)});
 }
 
+// enquanto lê uma página: se o painel pausar/parar (ou "Parar agora"), avisa a página para encerrar
+// a leitura e ENTREGAR o que já foi lido (nada se perde)
+function watchStop(tabId) {
+  const h = setInterval(async () => {
+    let stop = (await chrome.storage.local.get("stopRequested")).stopRequested;
+    if (!stop) { try { stop = (await call("/ext/status")).state !== "rodando"; } catch {} }
+    if (stop) { try { await chrome.scripting.executeScript({target: {tabId}, func: () => { window.__serviiaStop = true; }}); } catch {} }
+  }, 5000);
+  return () => clearInterval(h);
+}
+
 async function collectGroup(g, conf) {
   const tab = await chrome.tabs.create({url: g.open_url || groupUrl(g.url), active: false});
   await trackTab(tab.id, true);
   try {
     await waitLoad(tab.id);
     await sleep(rnd(3000, 6000));
+    const unwatch = watchStop(tab.id);
     const items = await runInTab(tab.id, (o) => window.__serviia.collect(o), [{
       max_rounds: g.max_rounds ?? g.scroll_rounds ?? conf.scroll_rounds, cutoff: g.cutoff_ms || 0,
-      delay_seconds: conf.delay_seconds, selectors: conf.selectors}]) || [];
+      delay_seconds: conf.delay_seconds, selectors: conf.selectors}]).finally(unwatch) || [];
     items.forEach(i => { i.group_name = i.group_name || g.name; if (g.region && !i.location_hint) i.location_hint = null; });
     if (!items.length) {
       await report("warn", `Nenhum post lido em ${g.name}`, g.url);
@@ -70,7 +82,8 @@ async function collectPage(url, conf, t = {}) {
   await trackTab(tab.id, true);
   try {
     await waitLoad(tab.id); await sleep(rnd(3000, 6000));
-    const items = await runInTab(tab.id, (o) => window.__serviia.collect(o), [{scroll_rounds: t.scroll_rounds ?? 3, delay_seconds: conf.delay_seconds, selectors: conf.selectors}]) || [];
+    const unwatch = watchStop(tab.id);
+    const items = await runInTab(tab.id, (o) => window.__serviia.collect(o), [{scroll_rounds: t.scroll_rounds ?? 3, delay_seconds: conf.delay_seconds, selectors: conf.selectors}]).finally(unwatch) || [];
     if (!items.length) return {fetched: 0};
     const platform = new URL(url).hostname.replace(/^(www|es)\./, "");
     return await call("/ext/ingest", {method: "POST", body: {platform, items, page: url, module: t.module || "servicos"}});
@@ -165,14 +178,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (msg.type === "test") return reply(await call("/ext/config").then(c => ({ok: true, c})).catch(e => ({ok: false, error: e.message})));
     if (msg.type === "cycle") { await save({running: false}); return reply(await cycle(true)); }
     if (msg.type === "stop") {
+      // não fecha nada à força: a página em leitura encerra e entrega o que já leu; depois a rodada para
       await save({stopRequested: true});
-      // fecha as abas que a extensão abriu e estão trabalhando agora
       const {workTabs = []} = await chrome.storage.local.get("workTabs");
-      for (const id of workTabs) { try { await chrome.tabs.remove(id); } catch {} }
-      await save({workTabs: [], running: false});
+      for (const id of workTabs) { try { await chrome.scripting.executeScript({target: {tabId: id}, func: () => { window.__serviiaStop = true; }}); } catch {} }
       return reply({ok: true});
     }
-    if (msg.type === "reschedule") { await schedule(); return reply({ok: true}); }
     if (msg.type === "captureTab") {
       const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
       const items = await runInTab(tab.id, () => window.__serviia.extract()) || [];

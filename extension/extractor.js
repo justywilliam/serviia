@@ -135,6 +135,7 @@
     const [dmin, dmax] = opts.delay_seconds || [4, 9];
     const all = new Map();
     let idle = 0, oldStreak = 0;
+    window.__serviiaStop = false;
     for (let i = 0; i <= maxRounds; i++) {
       expand(document);
       await sleep(rnd(900, 1600));
@@ -151,6 +152,7 @@
         if (!prev || (!prev.platform_id && it.platform_id) || (!prev.published && it.published)) all.set(k, it);
       }
       idle = added ? 0 : idle + 1;
+      if (window.__serviiaStop) break;       // Pausar/Parar: para aqui e entrega o que já leu
       if (cutoff && oldStreak >= 3) break;   // já passou dos dias pedidos
       if (idle >= 4) break;                  // fim do grupo
       if (i < maxRounds) { window.scrollBy({top: window.innerHeight * rnd(0.8, 1.2), behavior: "smooth"}); await sleep(rnd(dmin, dmax) * 1000); }

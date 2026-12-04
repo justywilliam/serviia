@@ -25,6 +25,7 @@ DISCARD_REASONS = {
     "procura_casa": "Pessoa procurando casa (não está alugando)",
     "venda": "Venda de imóvel",
     "temporada": "Aluguel de temporada / turístico",
+    "por_noite": "Aluguel por noite / por dias (turístico)",
     "fora_da_area": "Fora da área do teste",
     "parecido_com_rejeitado": "Parecido com algo que você marcou como 'não é oportunidade'",
     "marcado_pelo_usuario": "Você marcou como 'não é oportunidade'",
@@ -291,7 +292,8 @@ def process(ctx, item):
         "date_certainty": cert, "discovered_at": db.now_iso(), "updated_at": db.now_iso(),
         "score": sc, "score_detail": detail, "class_conf": c["class_conf"], "class_method": c["class_method"],
         "language": c["language"], "status": "nova", "seen": 0, "duplicates_count": 0,
-        "source_id": ctx.source.get("id"), "module": ctx.module, "price": c.get("price"), "rooms": c.get("rooms")})
+        "source_id": ctx.source.get("id"), "module": ctx.module, "price": c.get("price"), "rooms": c.get("rooms"),
+        "rental_term": c.get("term"), "source_label": (item.get("group_name") or "")[:150] or None})
     db.insert("opportunity_sources", {
         "opportunity_id": oid, "source_id": ctx.source.get("id"), "platform": item.get("platform"),
         "platform_id": str(item.get("platform_id") or "") or None, "url": item.get("url"),
