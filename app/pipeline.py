@@ -1,0 +1,211 @@
+"""Pipeline de cada publicação capturada:
+limpeza → identificação (id/URL) → data e atualidade → classificação → deduplicação → gravação/descarte.
+Nada é excluído silenciosamente: todo descarte vai para a tabela 'discards' com o motivo."""
+from datetime import datetime, timedelta, timezone
+
+from . import classifier, db
+from .dates import DESCONHECIDA, freshness, parse_date, start_of_day_utc, to_utc_iso
+from .textutil import canonical_url, normalize, similarity, text_hash
+
+DISCARD_REASONS = {
+    "sem_informacao": "Texto insuficiente para classificar",
+    "antiga": "Publicação fora da janela de atualidade",
+    "data_desconhecida": "Data desconhecida (configurado para descartar)",
+    "fora_das_categorias": "Sem relação com as categorias configuradas",
+    "oferece_servico": "Profissional oferecendo serviço",
+    "empresa_anuncia": "Empresa anunciando serviço",
+    "publicidade": "Publicidade / spam",
+    "conversa": "Apenas conversa, sem intenção de contratar",
+    "contratacao_realizada": "Contratação já realizada",
+    "indefinido": "Intenção de contratação não identificada",
+    "baixa_confianca": "Confiança abaixo do mínimo",
+    "duplicada": "Duplicada — fundida em outra oportunidade",
+}
+
+
+class Context:
+    """Configurações carregadas uma vez por execução."""
+
+    def __init__(self, source=None, phase=None):
+        s = db.all_settings()
+        self.s = s
+        self.source = source or {}
+        self.phase = phase or s.get("phase", "carga_inicial")
+        self.cats, self.locs = classifier._load_taxonomy()
+        self.min_date = self._min_date()
+
+    def _min_date(self):
+        hist = int(self.s.get("historical_search_days") or 0)
+        if hist > 0:
+            return start_of_day_utc(hist - 1)
+        last = self.source.get("last_success_at")
+        # cada fonte faz a sua própria carga inicial (hoje, ontem, anteontem) até a 1ª coleta com sucesso
+        if self.phase == "carga_inicial" or (self.source and not last):
+            return start_of_day_utc(int(self.s.get("initial_days", 3)) - 1)
+        today = start_of_day_utc(0)
+        if last:
+            since = datetime.fromisoformat(last) - timedelta(minutes=int(self.s.get("overlap_minutes", 90)))
+            return min(today, since)
+        return today
+
+
+def _discard(ctx, item, reason, detail=None, duplicate_of=None):
+    db.insert("discards", {
+        "source_id": ctx.source.get("id"), "platform": item.get("platform"), "url": item.get("url"),
+        "title": (item.get("title") or "")[:300], "excerpt": (item.get("text") or "")[:600],
+        "reason": reason, "detail": detail, "duplicate_of": duplicate_of, "at": db.now_iso()})
+    return "descartada", reason
+
+
+def _history(opp_id, event, detail=None):
+    db.insert("opportunity_history", {"opportunity_id": opp_id, "at": db.now_iso(), "event": event,
+                                      "detail": detail})
+
+
+def score(c, published_iso, certainty, item):
+    w = db.get_setting("score_weights", {})
+    fr = freshness(published_iso, certainty)
+    parts = {
+        "intencao": round(w.get("intencao", 30) * c["intent_conf"]),
+        "atualidade": {"hoje": 1, "ontem": .7, "2_dias": .45, "desconhecida": .2}.get(fr, 0) * w.get("atualidade", 25),
+        "localizacao": w.get("localizacao", 20) if c["location_name"] else 0,
+        "contato": w.get("contato", 10) if (c["phones"] or item.get("author_url")) else 0,
+        "detalhe": w.get("detalhe", 10) * min(1, len(normalize(item.get("text") or "").split()) / 40),
+        "categoria": w.get("categoria", 5) * c["class_conf"],
+    }
+    parts = {k: round(v) for k, v in parts.items()}
+    return min(100, sum(parts.values())), parts
+
+
+def find_existing(item, canon):
+    if item.get("platform_id"):
+        r = db.one("SELECT opportunity_id FROM opportunity_sources WHERE platform=? AND platform_id=?",
+                   (item.get("platform"), str(item["platform_id"])))
+        if r:
+            return r["opportunity_id"], "id_da_plataforma"
+    if canon:
+        r = db.one("SELECT opportunity_id FROM opportunity_sources WHERE canonical_url=?", (canon,))
+        if r:
+            return r["opportunity_id"], "url_canonica"
+    return None, None
+
+
+def find_duplicate(ctx, item, c, thash, phone):
+    """Procura a mesma necessidade já registrada (republicação, cópia em outro grupo/fonte)."""
+    window = (datetime.now(timezone.utc) - timedelta(days=int(ctx.s.get("dedup_window_days", 10)))).isoformat()
+    thr = float(ctx.s.get("dedup_similarity", 0.72))
+    thr_author = float(ctx.s.get("dedup_similarity_same_author", 0.35))
+    author = (item.get("author_name") or "").strip().lower()
+    text = f"{item.get('title') or ''} {item.get('text') or ''}"
+
+    # 1) texto idêntico normalizado
+    if thash:
+        r = db.one("SELECT id, author_name, phone FROM opportunities WHERE text_hash=? AND discovered_at>=?",
+                   (thash, window))
+        if r:
+            ra = (r["author_name"] or "").strip().lower()
+            if not author or not ra or ra == author or (phone and phone == r["phone"]) or len(normalize(text)) > 80:
+                return r["id"], "texto_identico"
+    # 2) candidatos: mesma categoria / mesmo telefone na janela
+    cands = db.query(
+        "SELECT id, title, text, author_name, phone, location_name FROM opportunities "
+        "WHERE discovered_at>=? AND (category_slug=? OR (phone IS NOT NULL AND phone=?)) "
+        "ORDER BY discovered_at DESC LIMIT 400", (window, c["category_slug"], phone or "-"))
+    for o in cands:
+        sim = similarity(text, f"{o['title'] or ''} {o['text'] or ''}")
+        same_author = author and (o["author_name"] or "").strip().lower() == author
+        same_phone = phone and phone == o["phone"]
+        diff_author = author and o["author_name"] and not same_author
+        if (same_author or same_phone) and sim >= thr_author:
+            return o["id"], f"mesmo_{'autor' if same_author else 'telefone'}_sim_{sim}"
+        if sim >= thr and not (diff_author and not same_phone and sim < 0.9):
+            return o["id"], f"similaridade_{sim}"
+        if ctx.s.get("dedup_use_ai") and 0.45 <= sim < thr and not diff_author:
+            if classifier.same_need_ai(text, f"{o['title'] or ''} {o['text'] or ''}"):
+                return o["id"], f"ia_semantica_sim_{sim}"
+    return None, None
+
+
+def merge_into(opp_id, ctx, item, canon, reason):
+    db.insert("opportunity_sources", {
+        "opportunity_id": opp_id, "source_id": ctx.source.get("id"), "platform": item.get("platform"),
+        "platform_id": str(item.get("platform_id") or "") or None, "url": item.get("url"),
+        "canonical_url": canon, "author_name": item.get("author_name"), "discovered_at": db.now_iso()})
+    db.execute("UPDATE opportunities SET duplicates_count=duplicates_count+1, updated_at=? WHERE id=?",
+               (db.now_iso(), opp_id))
+    _history(opp_id, "nova_fonte", f"{item.get('platform')} — {item.get('url')} ({reason})")
+    _discard(ctx, item, "duplicada", reason, duplicate_of=opp_id)
+    return "fundida", opp_id
+
+
+def process(ctx, item):
+    """item: dict com platform, platform_id, url, title, text, author_name, author_url,
+    published (str/epoch/datetime), location_hint, group_name."""
+    title, text = (item.get("title") or "").strip(), (item.get("text") or "").strip()
+    full = f"{title}\n{text}".strip()
+    if len(normalize(full)) < 15:
+        return _discard(ctx, item, "sem_informacao")
+    canon = canonical_url(item.get("url"))
+
+    # já conhecida (mesmo post recapturado) → só atualiza se mudou
+    existing, how = find_existing(item, canon)
+    if existing:
+        o = db.one("SELECT text FROM opportunities WHERE id=?", (existing,))
+        if o and normalize(o["text"]) != normalize(text) and len(text) > len(o["text"] or ""):
+            db.update("opportunities", existing, {"text": text, "text_norm": normalize(full),
+                                                  "text_hash": text_hash(full), "updated_at": db.now_iso()})
+            _history(existing, "atualizada", "Texto alterado na fonte")
+            return "atualizada", existing
+        return "conhecida", existing
+
+    # data original
+    pub_dt, cert = parse_date(item.get("published"))
+    pub_iso = to_utc_iso(pub_dt)
+    if cert == DESCONHECIDA:
+        if not ctx.s.get("accept_unknown_dates", True):
+            return _discard(ctx, item, "data_desconhecida")
+    elif pub_dt < ctx.min_date:
+        return _discard(ctx, item, "antiga", f"publicada em {pub_iso}; mínimo {to_utc_iso(ctx.min_date)}")
+
+    # classificação
+    c = classifier.classify(title, text + (" " + item["location_hint"] if item.get("location_hint") else ""),
+                            ctx.cats, ctx.locs)
+    if not c["category_slug"]:
+        return _discard(ctx, item, "fora_das_categorias")
+    accepted = ctx.s.get("accepted_intents", ["procura_profissional", "pedido_orcamento"])
+    if c["intent"] not in accepted:
+        return _discard(ctx, item, c["intent"] if c["intent"] in DISCARD_REASONS else "indefinido",
+                        f"intenção={c['intent']} ({c['intent_conf']})")
+    if c["intent_conf"] < float(ctx.s.get("min_intent_confidence", 0.45)):
+        return _discard(ctx, item, "baixa_confianca", f"{c['intent_conf']}")
+
+    phone = c["phones"][0] if (c["phones"] and ctx.s.get("store_phones", True)) else None
+    thash = text_hash(full)
+    dup, why = find_duplicate(ctx, item, c, thash, phone)
+    if dup:
+        return merge_into(dup, ctx, item, canon, why)
+
+    sc, detail = score(c, pub_iso, cert, item)
+    detail["termos"] = c["matched_terms"][:8]
+    if c.get("ai_reason"):
+        detail["ia"] = c["ai_reason"]
+    cat_name = next((x["name"] for x in ctx.cats if x["slug"] == (c["subcategory_slug"] or c["category_slug"])), None)
+    oid = db.insert("opportunities", {
+        "category_slug": c["category_slug"], "subcategory_slug": c["subcategory_slug"], "service_label": cat_name,
+        "intent": c["intent"], "intent_conf": c["intent_conf"], "urgency": c["urgency"],
+        "title": title[:300], "text": text, "text_norm": normalize(full), "text_hash": thash,
+        "author_name": item.get("author_name"), "author_url": item.get("author_url"), "phone": phone,
+        "platform": item.get("platform"), "platform_id": str(item.get("platform_id") or "") or None,
+        "url": item.get("url"), "canonical_url": canon,
+        "location_name": c["location_name"] or item.get("location_hint"),
+        "published_at": pub_iso, "published_raw": str(item.get("published") or "")[:80],
+        "date_certainty": cert, "discovered_at": db.now_iso(), "updated_at": db.now_iso(),
+        "score": sc, "score_detail": detail, "class_conf": c["class_conf"], "class_method": c["class_method"],
+        "language": c["language"], "status": "nova", "seen": 0, "duplicates_count": 0,
+        "source_id": ctx.source.get("id")})
+    db.insert("opportunity_sources", {
+        "opportunity_id": oid, "source_id": ctx.source.get("id"), "platform": item.get("platform"),
+        "platform_id": str(item.get("platform_id") or "") or None, "url": item.get("url"),
+        "canonical_url": canon, "author_name": item.get("author_name"), "discovered_at": db.now_iso()})
+    _history(oid, "descoberta", f"{item.get('platform')} {item.get('group_name') or ''}".strip())
+    return "nova", oid

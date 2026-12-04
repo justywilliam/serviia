@@ -1,0 +1,19 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: serviia
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-serviia}
+      POSTGRES_DB: serviia
+    volumes: [pgdata:/var/lib/postgresql/data]
+    restart: unless-stopped
+  app:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://serviia:${DB_PASSWORD:-serviia}@db:5432/serviia
+    ports: ["8000:8000"]
+    depends_on: [db]
+    restart: unless-stopped
+volumes:
+  pgdata:

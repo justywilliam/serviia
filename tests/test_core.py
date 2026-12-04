@@ -1,0 +1,145 @@
+from datetime import datetime, timedelta
+
+from app import db
+from app.classifier import classify_rules
+from app.dates import TZ, freshness, parse_date, to_utc_iso
+from app.engine import ingest
+from app.textutil import canonical_url, extract_phones, similarity
+
+NOW = datetime(2026, 12, 4, 10, 0, tzinfo=TZ)
+
+
+# ------------------------------------------------------------- datas / atualidade
+def test_dates_relative_and_absolute():
+    d, c = parse_date("hace 2 horas", NOW)
+    assert c == "aproximada" and d.astimezone(TZ).hour == 8
+    d, c = parse_date("5 min", NOW)
+    assert c == "exata"
+    d, c = parse_date("ayer a las 18:30", NOW)
+    assert d.astimezone(TZ).day == 3 and d.astimezone(TZ).hour == 18 and c == "exata"
+    d, c = parse_date("ontem", NOW)
+    assert d.astimezone(TZ).day == 3 and c == "aproximada"
+    d, c = parse_date("2 days ago", NOW)
+    assert d.astimezone(TZ).day == 2
+    d, c = parse_date("3 de diciembre", NOW)
+    assert d.astimezone(TZ).month == 12 and d.astimezone(TZ).day == 3
+    d, c = parse_date("2026-12-04T07:15:00Z", NOW)
+    assert c == "exata"
+    assert parse_date("", NOW) == (None, "desconhecida")
+    assert parse_date("blabla", NOW) == (None, "desconhecida")
+
+
+def test_freshness_buckets():
+    f = lambda days: freshness(to_utc_iso(NOW - timedelta(days=days)), "exata", NOW)
+    assert (f(0), f(1), f(2), f(5)) == ("hoje", "ontem", "2_dias", "antiga")
+    assert freshness(None, "desconhecida", NOW) == "desconhecida"
+
+
+# ------------------------------------------------------------- texto
+def test_canonical_and_phones():
+    a = canonical_url("https://m.facebook.com/groups/123/permalink/456/?mibextid=abc&__cft__=x")
+    b = canonical_url("https://www.facebook.com/groups/123/posts/456")
+    assert a == b
+    assert extract_phones("llamar al 612 34 56 78 o +34 699123456") == ["+34612345678", "+34699123456"]
+    assert similarity("Busco limpiadora para piso en Alicante urgente", "busco limpiadora para piso en alicante!!") > 0.8
+
+
+# ------------------------------------------------------------- classificação
+def test_classify_implicit_and_languages():
+    c = classify_rules("", "Alguien de confianza para dejar el piso listo para recibir a los huéspedes mañana en San Juan?")
+    assert c["category_slug"] == "limpeza" and c["intent"] == "procura_profissional"
+    assert c["location_name"] == "San Juan de Alicante"
+    c = classify_rules("", "Alguém conhece uma senhora de confiança para ficar com a minha mãe durante a tarde? Moro em Elche")
+    assert c["category_slug"] == "idosos" and c["intent"] == "procura_profissional" and c["language"] == "pt"
+    c = classify_rules("", "Looking for a cleaner for my apartment in Benidorm, twice a week")
+    assert c["category_slug"] == "limpeza" and c["intent"] == "procura_profissional" and c["language"] == "en"
+    c = classify_rules("", "Me ofrezco como limpiadora por horas en Alicante, tengo experiencia")
+    assert c["intent"] == "oferece_servico"
+    c = classify_rules("", "Empresa de limpieza, presupuesto sin compromiso. Llámenos www.limpiezas.com")
+    assert c["intent"] == "empresa_anuncia"
+    c = classify_rules("", "Necesito presupuesto para reformar el baño en San Vicente")
+    assert c["category_slug"] == "reformas" and c["intent"] in ("procura_profissional", "pedido_orcamento")
+    c = classify_rules("", "Gracias a todos, ya encontré limpiadora")
+    assert c["intent"] == "contratacao_realizada"
+
+
+# ------------------------------------------------------------- pipeline + dedup
+def item(text, url, author="Ana", when="hace 1 hora", pid=None):
+    return {"platform": "facebook", "platform_id": pid, "url": url, "text": text, "author_name": author,
+            "published": when}
+
+
+def test_pipeline_dedup_and_discards(src):
+    t = "Busco limpiadora para mi piso en Alicante, 3 horas a la semana. Interesadas mandar privado"
+    st = ingest([
+        item(t, "https://www.facebook.com/groups/1/posts/10"),
+        item(t, "https://m.facebook.com/groups/1/permalink/10/?mibextid=x"),           # mesma URL -> conhecida
+        item(t + " 🙏", "https://www.facebook.com/groups/2/posts/20"),                  # outro grupo -> fundida
+        item("Busco limpiadora para mi piso en Alicante 3h semanales, mandar privado gracias",
+             "https://www.facebook.com/groups/3/posts/30"),                              # mesmo autor, editado -> fundida
+        item(t, "https://www.facebook.com/groups/4/posts/40", author="Pedro"),          # texto idêntico, outro autor
+        item("Me ofrezco como limpiadora en Alicante, experiencia", "https://x/1"),     # oferta -> descarte
+        item("Busco limpiadora en Alicante para el sábado", "https://x/2", when="hace 9 días"),  # antiga
+        item("Vendo sofá de 3 plazas en Elche, buen estado precio 100 euros", "https://x/3"),     # fora categorias
+    ], src)
+    assert st["new"] == 1
+    assert st["known"] == 1
+    assert st["merged"] == 3
+    reasons = {r["reason"] for r in db.query("SELECT reason FROM discards")}
+    assert {"oferece_servico", "antiga", "fora_das_categorias", "duplicada"} <= reasons
+    o = db.one("SELECT * FROM opportunities")
+    assert o["duplicates_count"] == 3 and o["category_slug"] == "limpeza" and o["location_name"] == "Alicante"
+    assert db.scalar("SELECT COUNT(*) AS n FROM opportunity_sources") == 4
+
+
+def test_different_people_similar_need_are_separate(src):
+    st = ingest([
+        item("Necesito canguro para dos niños los martes por la tarde en Elche", "https://x/a", author="Laura"),
+        item("Necesito canguro para mi bebé los fines de semana en Torrevieja", "https://x/b", author="Marta"),
+    ], src)
+    assert st["new"] == 2
+
+
+def test_unknown_date_kept_separately(src):
+    st = ingest([item("Busco jardinero para cortar el césped en El Campello", "https://x/j", when=None)], src)
+    assert st["new"] == 1
+    assert db.one("SELECT date_certainty FROM opportunities")["date_certainty"] == "desconhecida"
+
+
+def test_initial_phase_accepts_three_days(src):
+    db.set_setting("phase", "carga_inicial")
+    st = ingest([item("Busco pintor para pintar piso en Alicante", "https://x/p", when="hace 2 días"),
+                 item("Busco fontanero urgente en Alicante, fuga en la cocina", "https://x/f", when="hace 4 días")],
+                src, phase="carga_inicial")
+    assert st["new"] == 1
+
+
+def test_connector_failure_is_isolated():
+    from app.engine import run_source
+    sid = db.insert("sources", {"name": "quebrada", "connector": "html_generic", "url": "x",
+                                "config": {"urls": ["http://127.0.0.1:9/nada"]}, "active": 1,
+                                "status": "funcionando", "created_at": db.now_iso()})
+    for _ in range(3):
+        r = run_source(sid)
+        assert "error" in r
+    s = db.one("SELECT * FROM sources WHERE id=?", (sid,))
+    assert s["status"] == "com_falha" and s["consecutive_failures"] == 3
+
+
+def test_more_language_cases():
+    c = classify_rules("", "Preciso de alguém para cuidar do meu bebê às tardes em San Vicente. Alguém indica?")
+    assert c["category_slug"] == "criancas" and c["intent"] == "procura_profissional" and c["language"] == "pt"
+    c = classify_rules("", "Need a handyman to fix a leaking tap in Playa de San Juan this week")
+    assert c["category_slug"] == "reformas" and c["urgency"] == "alta" and c["location_name"] == "Playa de San Juan"
+    c = classify_rules("", "Necesito mudanza pequeña: llevar un sofá de Elche a Santa Pola el sábado")
+    assert c["category_slug"] == "mudancas"
+
+
+def test_each_source_has_own_initial_load(src):
+    # fonte sem coleta anterior aceita até anteontem mesmo com o sistema em modo contínuo
+    st = ingest([item("Busco pintor para pintar mi piso en Elche", "https://x/q", when="hace 2 días")], src, phase="continuo")
+    assert st["new"] == 1
+    db.update("sources", src["id"], {"last_success_at": db.now_iso()})
+    s2 = db.one("SELECT * FROM sources WHERE id=?", (src["id"],))
+    st = ingest([item("Busco electricista para cambiar enchufes en Elda", "https://x/r", when="hace 2 días")], s2, phase="continuo")
+    assert st["new"] == 0

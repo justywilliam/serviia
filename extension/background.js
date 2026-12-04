@@ -1,0 +1,139 @@
+/* SERVIIA — robô da extensão.
+   A cada ciclo: pega a configuração no servidor, abre os grupos cadastrados (em aba de fundo),
+   rola, extrai os posts e envia para o painel. Também prepara as ações de automação pendentes. */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+async function cfg() { return chrome.storage.local.get(["server", "key", "cursor", "lastCycle", "lastResult", "running"]); }
+async function save(o) { return chrome.storage.local.set(o); }
+
+async function call(path, opt = {}) {
+  const {server, key} = await cfg();
+  if (!server || !key) throw new Error("Configure servidor e chave na extensão");
+  const r = await fetch(server.replace(/\/$/, "") + "/api" + path, {
+    method: opt.method || "GET", headers: {"Content-Type": "application/json", "X-API-Key": key},
+    body: opt.body ? JSON.stringify(opt.body) : undefined});
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+  return data;
+}
+async function report(kind, message, detail) { try { await call("/ext/event", {method: "POST", body: {kind, message, detail}}); } catch {} }
+
+function waitLoad(tabId, timeout = 45000) {
+  return new Promise(resolve => {
+    const t = setTimeout(() => { chrome.tabs.onUpdated.removeListener(fn); resolve(false); }, timeout);
+    function fn(id, info) { if (id === tabId && info.status === "complete") { clearTimeout(t); chrome.tabs.onUpdated.removeListener(fn); resolve(true); } }
+    chrome.tabs.onUpdated.addListener(fn);
+  });
+}
+
+async function runInTab(tabId, fn, args = []) {
+  await chrome.scripting.executeScript({target: {tabId}, files: ["extractor.js"]});
+  const [res] = await chrome.scripting.executeScript({target: {tabId}, func: fn, args});
+  return res && res.result;
+}
+
+function groupUrl(u) {
+  try { const x = new URL(u); if (x.hostname.includes("facebook.com") && /\/groups\//.test(x.pathname)) x.searchParams.set("sorting_setting", "CHRONOLOGICAL"); return x.toString(); }
+  catch { return u; }
+}
+
+async function collectGroup(g, conf) {
+  const tab = await chrome.tabs.create({url: groupUrl(g.url), active: false});
+  try {
+    await waitLoad(tab.id);
+    await sleep(rnd(3000, 6000));
+    const rounds = conf.phase === "carga_inicial" ? Math.round(conf.scroll_rounds * 2) : conf.scroll_rounds;
+    const items = await runInTab(tab.id, (o) => window.__serviia.collect(o), [{scroll_rounds: rounds, delay_seconds: conf.delay_seconds}]) || [];
+    items.forEach(i => { i.group_name = i.group_name || g.name; if (g.region && !i.location_hint) i.location_hint = null; });
+    if (!items.length) { await report("warn", `Nenhum post lido em ${g.name}`, g.url); return {fetched: 0}; }
+    return await call("/ext/ingest", {method: "POST", body: {platform: "facebook", items, page: g.name}});
+  } finally {
+    try { await chrome.tabs.remove(tab.id); } catch {}
+  }
+}
+
+async function cycle(force = false) {
+  const st = await cfg();
+  if (st.running) return;
+  await save({running: true});
+  const summary = {at: new Date().toISOString(), groups: 0, new: 0, merged: 0, fetched: 0, errors: []};
+  try {
+    const conf = await call("/ext/config");
+    if (conf.collect_active || force) {
+      const groups = conf.groups || [];
+      let cursor = st.cursor || 0;
+      const n = Math.min(conf.groups_per_cycle || 10, groups.length);
+      for (let i = 0; i < n; i++) {
+        const g = groups[(cursor + i) % groups.length];
+        try {
+          const r = await collectGroup(g, conf);
+          summary.groups++; summary.new += r.new || 0; summary.merged += r.merged || 0; summary.fetched += r.fetched || 0;
+        } catch (e) { summary.errors.push(`${g.name}: ${e.message}`); await report("error", `Falha ao ler ${g.name}`, e.message); }
+        await sleep(rnd(conf.delay_seconds[0], conf.delay_seconds[1]) * 1000);
+      }
+      await save({cursor: groups.length ? (cursor + n) % groups.length : 0});
+    }
+    await prepareActions();
+  } catch (e) {
+    summary.errors.push(e.message);
+  } finally {
+    await save({running: false, lastCycle: summary.at, lastResult: summary});
+  }
+  return summary;
+}
+
+async function prepareActions() {
+  const acts = await call("/ext/actions");
+  for (const a of acts) {
+    const tab = await chrome.tabs.create({url: a.group_url, active: false});
+    try {
+      await waitLoad(tab.id); await sleep(rnd(3000, 5000));
+      const r = await runInTab(tab.id, (t) => window.__serviia.fill(t), [a.text]);
+      if (r && r.ok) {
+        // deixa a aba aberta com o texto pronto; o usuário confere e clica em Publicar
+        await call(`/ext/actions/${a.id}`, {method: "POST", body: {status: "aguardando_confirmacao", result: "texto preparado na aba"}});
+        const {pending = []} = await chrome.storage.local.get("pending");
+        pending.push({id: a.id, tab: tab.id, group: a.group_name}); await save({pending});
+      } else {
+        await call(`/ext/actions/${a.id}`, {method: "POST", body: {status: "falha", result: (r && r.error) || "erro"}});
+        chrome.tabs.remove(tab.id);
+      }
+    } catch (e) {
+      await call(`/ext/actions/${a.id}`, {method: "POST", body: {status: "falha", result: e.message}}).catch(() => {});
+    }
+  }
+}
+
+async function schedule() {
+  try {
+    const conf = await call("/ext/config");
+    chrome.alarms.create("serviia-cycle", {periodInMinutes: Math.max(1, conf.cycle_minutes || 20)});
+  } catch { chrome.alarms.create("serviia-cycle", {periodInMinutes: 20}); }
+}
+
+chrome.runtime.onInstalled.addListener(schedule);
+chrome.runtime.onStartup.addListener(() => { save({running: false}); schedule(); });
+chrome.alarms.onAlarm.addListener(a => { if (a.name === "serviia-cycle") cycle(); });
+
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  (async () => {
+    if (msg.type === "test") return reply(await call("/ext/config").then(c => ({ok: true, c})).catch(e => ({ok: false, error: e.message})));
+    if (msg.type === "cycle") { await save({running: false}); return reply(await cycle(true)); }
+    if (msg.type === "reschedule") { await schedule(); return reply({ok: true}); }
+    if (msg.type === "captureTab") {
+      const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
+      const items = await runInTab(tab.id, () => window.__serviia.extract()) || [];
+      const platform = items[0] ? items[0].platform : "web";
+      const r = items.length ? await call("/ext/ingest", {method: "POST", body: {platform, items, page: tab.url}}) : {fetched: 0};
+      return reply(r);
+    }
+    if (msg.type === "confirm") {
+      await call(`/ext/actions/${msg.id}`, {method: "POST", body: {status: msg.status, result: "confirmado na extensão"}});
+      const {pending = []} = await chrome.storage.local.get("pending");
+      await save({pending: pending.filter(p => p.id !== msg.id)});
+      return reply({ok: true});
+    }
+  })().catch(e => reply({ok: false, error: e.message}));
+  return true;
+});

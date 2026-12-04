@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SERVIIA — Painel</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="login" class="login hidden">
+  <form id="loginForm" class="login-card">
+    <div class="brand big">SERVIIA</div>
+    <p class="muted" id="loginTitle">Painel de oportunidades</p>
+    <input name="username" placeholder="Usuário" autocomplete="username" required>
+    <input name="password" type="password" placeholder="Senha" autocomplete="current-password" required>
+    <button class="btn primary" type="submit">Entrar</button>
+    <p id="loginErr" class="err"></p>
+  </form>
+</div>
+
+<div id="shell" class="shell hidden">
+  <aside class="side">
+    <div class="brand">SERVIIA</div>
+    <div id="engineBadge" class="engine-badge">—</div>
+    <nav id="nav">
+      <a data-v="dashboard">Visão geral</a>
+      <a data-v="opps">Oportunidades <span id="unseenBadge" class="pill"></span></a>
+      <a data-v="sources">Fontes</a>
+      <a data-v="discovery">Descoberta de fontes</a>
+      <a data-v="categories">Categorias</a>
+      <a data-v="locations">Localidades</a>
+      <a data-v="automation">Automação Facebook</a>
+      <a data-v="extension">Extensão Chrome</a>
+      <a data-v="history">Histórico e erros</a>
+      <a data-v="discards">Descartes</a>
+      <a data-v="settings">Configurações</a>
+    </nav>
+    <div class="side-foot"><span id="meName"></span> · <a href="#" id="logoutBtn">sair</a></div>
+  </aside>
+  <main id="view" class="main"></main>
+</div>
+
+<div id="modal" class="modal hidden"><div class="modal-card"><div id="modalBody"></div></div></div>
+<div id="toast" class="toast hidden"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

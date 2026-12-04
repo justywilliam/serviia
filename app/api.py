@@ -1,0 +1,623 @@
+"""API HTTP do SERVIIA (painel e extensão)."""
+import csv
+import io
+import json
+from datetime import timedelta
+
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import JSONResponse, PlainTextResponse, Response
+from starlette.routing import Route
+
+from . import auth, automation, db
+from .connectors import REGISTRY
+from .dates import freshness, start_of_day_utc
+from .engine import ENGINE, delete_opportunity, discover_sources, ingest, run_source
+from .pipeline import DISCARD_REASONS
+
+COOKIE = "sv_session"
+
+
+def J(data, status=200):
+    return JSONResponse(data, status_code=status)
+
+
+def need_user(fn):
+    async def wrapper(request: Request):
+        u = auth.user_from_session(request.cookies.get(COOKIE))
+        if not u:
+            return J({"error": "não autenticado"}, 401)
+        request.state.user = u
+        return await fn(request)
+    return wrapper
+
+
+def need_admin(fn):
+    @need_user
+    async def wrapper(request: Request):
+        if request.state.user["role"] != "admin":
+            return J({"error": "sem permissão"}, 403)
+        return await fn(request)
+    return wrapper
+
+
+def need_key(fn):
+    async def wrapper(request: Request):
+        k = auth.check_api_key(request.headers.get("x-api-key"), request.headers.get("user-agent", "")[:200])
+        if not k:
+            return J({"error": "chave de API inválida"}, 401)
+        request.state.key = k
+        return await fn(request)
+    return wrapper
+
+
+async def body(request):
+    try:
+        return await request.json()
+    except Exception:
+        return {}
+
+
+def pid(request, name="id"):
+    return int(request.path_params[name])
+
+
+# ---------------------------------------------------------------- auth
+async def login(request):
+    b = await body(request)
+    tok = auth.login(b.get("username", ""), b.get("password", ""))
+    if not tok:
+        return J({"error": "usuário ou senha inválidos"}, 401)
+    r = J({"ok": True})
+    r.set_cookie(COOKIE, tok, httponly=True, samesite="lax", max_age=14 * 86400)
+    return r
+
+
+async def setup_status(request):
+    return J({"needs_setup": auth.needs_setup()})
+
+
+async def setup(request):
+    """Primeiro acesso: cria o administrador. Só funciona enquanto não existe nenhum usuário."""
+    if not auth.needs_setup():
+        return J({"error": "já configurado"}, 403)
+    b = await body(request)
+    if not b.get("username") or len(b.get("password", "")) < 8:
+        return J({"error": "usuário e senha (mínimo 8 caracteres) obrigatórios"}, 400)
+    db.insert("users", {"username": b["username"], "password_hash": auth.hash_password(b["password"]),
+                        "role": "admin", "active": 1, "created_at": db.now_iso()})
+    db.log("info", "auth", f"Administrador criado no primeiro acesso: {b['username']}")
+    tok = auth.login(b["username"], b["password"])
+    r = J({"ok": True})
+    r.set_cookie(COOKIE, tok, httponly=True, samesite="lax", max_age=14 * 86400)
+    return r
+
+
+async def logout(request):
+    auth.logout(request.cookies.get(COOKIE, ""))
+    r = J({"ok": True})
+    r.delete_cookie(COOKIE)
+    return r
+
+
+@need_user
+async def me(request):
+    return J(request.state.user)
+
+
+# ---------------------------------------------------------------- painel
+@need_user
+async def stats(request):
+    today = start_of_day_utc(0).isoformat()
+    q = db.scalar
+    grp = lambda col: db.query(f"SELECT COALESCE({col},'(sem)') AS k, COUNT(*) AS n FROM opportunities "
+                               f"GROUP BY COALESCE({col},'(sem)') ORDER BY n DESC LIMIT 15")
+    fr = {"hoje": 0, "ontem": 0, "2_dias": 0, "antiga": 0, "desconhecida": 0}
+    for r in db.query("SELECT published_at, date_certainty FROM opportunities"):
+        fr[freshness(r["published_at"], r["date_certainty"])] += 1
+    return J({
+        "total": q("SELECT COUNT(*) AS n FROM opportunities"),
+        "today": q("SELECT COUNT(*) AS n FROM opportunities WHERE discovered_at>=?", (today,)),
+        "unseen": q("SELECT COUNT(*) AS n FROM opportunities WHERE seen=0"),
+        "by_category": grp("category_slug"), "by_location": grp("location_name"), "by_platform": grp("platform"),
+        "by_freshness": fr,
+        "dup_discarded": q("SELECT COUNT(*) AS n FROM discards WHERE reason='duplicada'"),
+        "old_discarded": q("SELECT COUNT(*) AS n FROM discards WHERE reason='antiga'"),
+        "discards_by_reason": db.query("SELECT reason AS k, COUNT(*) AS n FROM discards GROUP BY reason ORDER BY n DESC"),
+        "sources_ok": q("SELECT COUNT(*) AS n FROM sources WHERE active=1 AND status='funcionando'"),
+        "sources_failed": q("SELECT COUNT(*) AS n FROM sources WHERE active=1 AND status='com_falha'"),
+        "sources_active": q("SELECT COUNT(*) AS n FROM sources WHERE active=1"),
+        "recent_runs": db.query("SELECT r.*, s.name AS source_name FROM search_runs r LEFT JOIN sources s "
+                                "ON s.id=r.source_id ORDER BY r.id DESC LIMIT 15"),
+        "engine": ENGINE.status(),
+        "pending_actions": q("SELECT COUNT(*) AS n FROM automation_actions WHERE status IN ('pendente','aguardando_confirmacao')"),
+    })
+
+
+@need_user
+async def engine_ctl(request):
+    act = request.path_params["action"]
+    b = await body(request)
+    if act == "start":
+        ENGINE.start()
+    elif act == "pause":
+        ENGINE.pause()
+    elif act == "stop":
+        ENGINE.stop()
+    elif act == "restart":
+        ENGINE.restart(reset_initial=bool(b.get("reset_initial")))
+    elif act == "status":
+        pass
+    else:
+        return J({"error": "ação inválida"}, 400)
+    return J(ENGINE.status())
+
+
+# ---------------------------------------------------------------- oportunidades
+def _opp_filters(p):
+    where, args = ["1=1"], []
+    for col, key in (("category_slug", "category"), ("location_name", "location"), ("platform", "platform"),
+                     ("status", "status"), ("intent", "intent")):
+        if p.get(key):
+            where.append(f"{col}=?")
+            args.append(p[key])
+    if p.get("min_score"):
+        where.append("score>=?")
+        args.append(int(p["min_score"]))
+    if p.get("q"):
+        where.append("(LOWER(text) LIKE ? OR LOWER(title) LIKE ? OR LOWER(author_name) LIKE ?)")
+        args += [f"%{p['q'].lower()}%"] * 3
+    if p.get("date_from"):
+        where.append("discovered_at>=?")
+        args.append(p["date_from"])
+    if p.get("unseen") == "1":
+        where.append("seen=0")
+    fr = p.get("freshness")
+    if fr == "desconhecida":
+        where.append("(date_certainty='desconhecida' OR published_at IS NULL)")
+    elif fr in ("hoje", "ontem", "2_dias"):
+        d = {"hoje": 0, "ontem": 1, "2_dias": 2}[fr]
+        where.append("published_at>=? AND published_at<? AND date_certainty<>'desconhecida'")
+        args += [start_of_day_utc(d).isoformat(), (start_of_day_utc(d) + timedelta(days=1)).isoformat()]
+    elif fr == "recentes":
+        where.append("published_at>=? AND date_certainty<>'desconhecida'")
+        args.append(start_of_day_utc(2).isoformat())
+    return " AND ".join(where), args
+
+
+ORDERS = {"recentes": "COALESCE(published_at, discovered_at) DESC", "descoberta": "discovered_at DESC",
+          "score": "score DESC, discovered_at DESC"}
+
+
+@need_user
+async def opportunities(request):
+    p = dict(request.query_params)
+    where, args = _opp_filters(p)
+    size = int(p.get("size") or db.get_setting("ui_page_size", 30))
+    page = max(1, int(p.get("page") or 1))
+    order = ORDERS.get(p.get("order"), ORDERS["recentes"])
+    total = db.scalar(f"SELECT COUNT(*) AS n FROM opportunities WHERE {where}", args)
+    rows = db.query(f"SELECT id, category_slug, subcategory_slug, service_label, intent, intent_conf, urgency, title, "
+                    f"SUBSTR(text,1,400) AS text, author_name, phone, platform, url, location_name, published_at, "
+                    f"date_certainty, discovered_at, score, status, seen, duplicates_count, language "
+                    f"FROM opportunities WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
+                    args + [size, (page - 1) * size])
+    for r in rows:
+        r["freshness"] = freshness(r["published_at"], r["date_certainty"])
+    return J({"total": total, "page": page, "size": size, "items": rows})
+
+
+@need_user
+async def opportunities_csv(request):
+    where, args = _opp_filters(dict(request.query_params))
+    rows = db.query(f"SELECT * FROM opportunities WHERE {where} ORDER BY discovered_at DESC", args)
+    buf = io.StringIO()
+    cols = ["id", "service_label", "category_slug", "intent", "location_name", "platform", "url", "author_name",
+            "phone", "published_at", "date_certainty", "discovered_at", "score", "status", "text"]
+    w = csv.writer(buf)
+    w.writerow(cols)
+    for r in rows:
+        w.writerow([r.get(c) for c in cols])
+    return Response(buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=oportunidades.csv"})
+
+
+@need_user
+async def opportunity(request):
+    oid = pid(request)
+    if request.method == "DELETE":
+        delete_opportunity(oid)
+        db.log("info", "painel", f"Oportunidade #{oid} excluída por {request.state.user['username']}")
+        return J({"ok": True})
+    if request.method == "PATCH":
+        b = await body(request)
+        upd = {k: b[k] for k in ("status", "category_slug", "subcategory_slug", "location_name") if k in b}
+        if upd:
+            upd["updated_at"] = db.now_iso()
+            db.update("opportunities", oid, upd)
+            db.insert("opportunity_history", {"opportunity_id": oid, "at": db.now_iso(), "event": "editada",
+                                              "detail": f"{request.state.user['username']}: {json.dumps(upd, ensure_ascii=False)}"})
+        return J({"ok": True})
+    o = db.one("SELECT * FROM opportunities WHERE id=?", (oid,))
+    if not o:
+        return J({"error": "não encontrada"}, 404)
+    if not o["seen"]:
+        db.update("opportunities", oid, {"seen": 1})
+    o["score_detail"] = db.jload(o["score_detail"], {})
+    o["freshness"] = freshness(o["published_at"], o["date_certainty"])
+    o["sources"] = db.query("SELECT * FROM opportunity_sources WHERE opportunity_id=? ORDER BY id", (oid,))
+    o["history"] = db.query("SELECT * FROM opportunity_history WHERE opportunity_id=? ORDER BY id", (oid,))
+    o.pop("text_norm", None)
+    return J(o)
+
+
+@need_user
+async def mark_all_seen(request):
+    db.execute("UPDATE opportunities SET seen=1 WHERE seen=0")
+    return J({"ok": True})
+
+
+# ---------------------------------------------------------------- CRUD genérico
+CRUD = {
+    "sources": ["name", "connector", "url", "config", "status", "active", "interval_minutes", "content_type",
+                "categories", "access", "method", "auth_required", "api_required", "est_cost", "restrictions",
+                "features", "notes"],
+    "categories": ["slug", "name", "parent_slug", "keywords", "phrases", "negative", "priority", "active"],
+    "locations": ["name", "kind", "parent", "aliases", "country", "province", "priority", "active"],
+    "source_candidates": ["status", "notes"],
+    "fb_groups": ["name", "url", "group_id", "membership", "category_slug", "region", "active", "notes"],
+    "automation_templates": ["kind", "name", "text", "category_slug", "language", "active"],
+    "automation_tasks": ["name", "kind", "template_id", "group_ids", "schedule", "mode", "active"],
+}
+JSON_FIELDS = {"config", "keywords", "phrases", "negative", "aliases", "group_ids", "schedule"}
+ORDER = {"sources": "active DESC, name", "categories": "COALESCE(parent_slug, slug), parent_slug IS NOT NULL, name",
+         "locations": "kind, name", "source_candidates": "id DESC", "fb_groups": "name",
+         "automation_templates": "name", "automation_tasks": "name"}
+
+
+def _decode(table, row):
+    for f in JSON_FIELDS:
+        if f in row:
+            row[f] = db.jload(row[f], row[f])
+    return row
+
+
+@need_user
+async def crud_list(request):
+    t = request.path_params["table"]
+    if t not in CRUD:
+        return J({"error": "tabela inválida"}, 404)
+    if request.method == "POST":
+        b = await body(request)
+        data = {k: b[k] for k in CRUD[t] if k in b}
+        if t in ("sources", "fb_groups", "automation_templates", "automation_tasks"):
+            data["created_at"] = db.now_iso()
+        try:
+            new_id = db.insert(t, data)
+        except Exception as e:
+            return J({"error": str(e)}, 400)
+        db.log("info", "painel", f"{t}: criado #{new_id} por {request.state.user['username']}")
+        return J({"id": new_id})
+    rows = db.query(f"SELECT * FROM {t} ORDER BY {ORDER[t]}")
+    return J([_decode(t, r) for r in rows])
+
+
+@need_user
+async def crud_item(request):
+    t, i = request.path_params["table"], pid(request)
+    if t not in CRUD:
+        return J({"error": "tabela inválida"}, 404)
+    if request.method == "DELETE":
+        db.delete(t, i)
+        db.log("info", "painel", f"{t}: removido #{i} por {request.state.user['username']}")
+        return J({"ok": True})
+    if request.method in ("PATCH", "PUT"):
+        b = await body(request)
+        db.update(t, i, {k: b[k] for k in CRUD[t] if k in b})
+        return J({"ok": True})
+    r = db.one(f"SELECT * FROM {t} WHERE id=?", (i,))
+    return J(_decode(t, r)) if r else J({"error": "não encontrado"}, 404)
+
+
+@need_user
+async def connectors(request):
+    return J([{"key": k, "label": c.label, "push_only": c.push_only} for k, c in REGISTRY.items()])
+
+
+@need_user
+async def source_run(request):
+    st = await run_in_threadpool(run_source, pid(request), True)
+    if st:
+        st.pop("new_ids", None)
+    return J(st or {"error": "fonte não encontrada"})
+
+
+@need_user
+async def discovery_run(request):
+    n = await run_in_threadpool(discover_sources)
+    return J({"added": n})
+
+
+@need_user
+async def candidate_promote(request):
+    c = db.one("SELECT * FROM source_candidates WHERE id=?", (pid(request),))
+    if not c:
+        return J({"error": "não encontrado"}, 404)
+    sid = db.insert("sources", {"name": c["domain"], "connector": "html_generic", "url": c["url"],
+                                "config": {"urls": [c["url"]], "item": "article", "title": "h2", "text": "p",
+                                           "link": "a", "date": "time"},
+                                "status": "em_analise", "active": 0, "created_at": db.now_iso(),
+                                "notes": f"Descoberta: {c['found_by']}"})
+    db.update("source_candidates", c["id"], {"status": "em_analise"})
+    return J({"source_id": sid})
+
+
+# ---------------------------------------------------------------- config, logs, descartes
+@need_user
+async def settings(request):
+    if request.method == "PUT":
+        b = await body(request)
+        for k, v in b.items():
+            db.set_setting(k, v)
+        db.log("info", "painel", f"Configurações alteradas por {request.state.user['username']}", list(b.keys()))
+    return J(db.all_settings())
+
+
+@need_user
+async def logs(request):
+    p = request.query_params
+    where, args = ["1=1"], []
+    if p.get("level"):
+        where.append("level=?")
+        args.append(p["level"])
+    if p.get("module"):
+        where.append("module=?")
+        args.append(p["module"])
+    return J(db.query(f"SELECT * FROM activity_log WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT 300", args))
+
+
+@need_user
+async def runs(request):
+    return J(db.query("SELECT r.*, s.name AS source_name FROM search_runs r LEFT JOIN sources s ON s.id=r.source_id "
+                      "ORDER BY r.id DESC LIMIT 300"))
+
+
+@need_user
+async def discards(request):
+    p = request.query_params
+    if p.get("reason"):
+        rows = db.query("SELECT * FROM discards WHERE reason=? ORDER BY id DESC LIMIT 300", (p["reason"],))
+    else:
+        rows = db.query("SELECT * FROM discards ORDER BY id DESC LIMIT 300")
+    return J({"reasons": DISCARD_REASONS, "items": rows})
+
+
+@need_user
+async def discard_restore(request):
+    d = db.one("SELECT * FROM discards WHERE id=?", (pid(request),))
+    if not d:
+        return J({"error": "não encontrado"}, 404)
+    from .classifier import classify
+    c = classify(d["title"], d["excerpt"])
+    oid = db.insert("opportunities", {
+        "category_slug": c["category_slug"], "subcategory_slug": c["subcategory_slug"], "intent": c["intent"],
+        "intent_conf": c["intent_conf"], "title": d["title"], "text": d["excerpt"], "platform": d["platform"],
+        "url": d["url"], "location_name": c["location_name"], "date_certainty": "desconhecida",
+        "discovered_at": d["at"], "updated_at": db.now_iso(), "score": 0, "class_method": "restaurada_manual",
+        "status": "nova", "seen": 0, "duplicates_count": 0, "source_id": d["source_id"]})
+    db.insert("opportunity_history", {"opportunity_id": oid, "at": db.now_iso(), "event": "restaurada",
+                                      "detail": f"De descarte #{d['id']} ({d['reason']}) por {request.state.user['username']}"})
+    db.delete("discards", d["id"])
+    return J({"id": oid})
+
+
+# ---------------------------------------------------------------- usuários e chaves
+@need_admin
+async def users(request):
+    if request.method == "POST":
+        b = await body(request)
+        if not b.get("username") or len(b.get("password", "")) < 6:
+            return J({"error": "usuário e senha (mín. 6) obrigatórios"}, 400)
+        uid = db.insert("users", {"username": b["username"], "password_hash": auth.hash_password(b["password"]),
+                                  "role": b.get("role", "operador"), "active": 1, "created_at": db.now_iso()})
+        return J({"id": uid})
+    return J(db.query("SELECT id, username, role, active, created_at, last_login FROM users ORDER BY id"))
+
+
+@need_admin
+async def user_item(request):
+    i = pid(request)
+    if request.method == "DELETE":
+        if i == request.state.user["id"]:
+            return J({"error": "não pode remover a si mesmo"}, 400)
+        db.delete("users", i)
+        return J({"ok": True})
+    b = await body(request)
+    upd = {}
+    if b.get("password"):
+        upd["password_hash"] = auth.hash_password(b["password"])
+    for k in ("role", "active"):
+        if k in b:
+            upd[k] = b[k]
+    db.update("users", i, upd)
+    return J({"ok": True})
+
+
+@need_admin
+async def api_keys(request):
+    if request.method == "POST":
+        b = await body(request)
+        kid, key = auth.create_api_key(b.get("name") or "Extensão Chrome")
+        return J({"id": kid, "key": key})
+    return J(db.query("SELECT id, name, prefix, active, created_at, last_used_at, last_info FROM api_keys ORDER BY id DESC"))
+
+
+@need_admin
+async def api_key_item(request):
+    db.update("api_keys", pid(request), {"active": 0})
+    return J({"ok": True})
+
+
+# ---------------------------------------------------------------- automação
+@need_user
+async def task_run(request):
+    t = db.one("SELECT * FROM automation_tasks WHERE id=?", (pid(request),))
+    if not t:
+        return J({"error": "não encontrada"}, 404)
+    return J({"created": automation.generate_actions(t, manual=True)})
+
+
+@need_user
+async def actions(request):
+    st = request.query_params.get("status")
+    q = ("SELECT a.*, g.name AS group_name, g.url AS group_url, g.membership, t.name AS task_name "
+         "FROM automation_actions a LEFT JOIN fb_groups g ON g.id=a.group_id "
+         "LEFT JOIN automation_tasks t ON t.id=a.task_id")
+    rows = db.query(q + " WHERE a.status=? ORDER BY a.id DESC LIMIT 300", (st,)) if st else \
+        db.query(q + " ORDER BY a.id DESC LIMIT 300")
+    return J(rows)
+
+
+@need_user
+async def action_item(request):
+    b = await body(request)
+    if b.get("status") not in automation.STATUS:
+        return J({"error": "status inválido"}, 400)
+    db.update("automation_actions", pid(request), {"status": b["status"], "result": b.get("result"),
+                                                   "executed_by": request.state.user["username"],
+                                                   "updated_at": db.now_iso()})
+    return J({"ok": True})
+
+
+# ---------------------------------------------------------------- extensão (chave de API)
+def _ext_source(platform):
+    s = db.one("SELECT * FROM sources WHERE connector='extension' AND config LIKE ? ORDER BY id LIMIT 1",
+               (f'%"{platform}"%',))
+    if not s:
+        sid = db.insert("sources", {"name": f"{platform} (extensão)", "connector": "extension",
+                                    "config": {"platform": platform}, "status": "funcionando", "active": 1,
+                                    "created_at": db.now_iso()})
+        s = db.one("SELECT * FROM sources WHERE id=?", (sid,))
+    return s
+
+
+@need_key
+async def ext_config(request):
+    s = db.all_settings()
+    groups = db.query("SELECT id, name, url, membership, region, category_slug FROM fb_groups WHERE active=1 ORDER BY id")
+    fb = _ext_source("facebook")
+    return J({"phase": "carga_inicial" if not fb["last_success_at"] else "continuo", "initial_days": s.get("initial_days", 3),
+              "scroll_rounds": s.get("extension_scroll_rounds", 8),
+              "delay_seconds": s.get("extension_delay_seconds", [4, 9]),
+              "groups_per_cycle": s.get("extension_groups_per_cycle", 10),
+              "cycle_minutes": s.get("extension_cycle_minutes", 20),
+              "collect_active": bool(fb["active"]) and s.get("engine_state") == "rodando",
+              "engine_state": s.get("engine_state"), "groups": groups,
+              "last_success_at": fb["last_success_at"]})
+
+
+@need_key
+async def ext_ingest(request):
+    b = await body(request)
+    items = b.get("items") or []
+    platform = b.get("platform") or "facebook"
+    src = _ext_source(platform)
+    if not src["active"]:
+        return J({"error": "fonte desativada no painel"}, 409)
+    for it in items:
+        it.setdefault("platform", platform)
+    run_id = db.insert("search_runs", {"source_id": src["id"], "started_at": db.now_iso(), "status": "rodando",
+                                       "phase": db.get_setting("phase")})
+    st = await run_in_threadpool(ingest, items, src)
+    db.update("search_runs", run_id, {"status": "ok", "finished_at": db.now_iso(), "fetched": st["fetched"],
+                                      "new_count": st["new"], "merged": st["merged"], "discarded": st["discarded"],
+                                      "error": f"extensão: {b.get('page') or ''}"[:300]})
+    db.execute("UPDATE sources SET last_run_at=?, last_success_at=?, last_error=NULL, consecutive_failures=0, "
+               "status='funcionando', items_total=items_total+? WHERE id=?",
+               (db.now_iso(), db.now_iso(), st["new"], src["id"]))
+    db.insert("extension_events", {"api_key_id": request.state.key["id"], "at": db.now_iso(), "kind": "ingest",
+                                   "detail": json.dumps({k: v for k, v in st.items() if k != "new_ids"})})
+    st.pop("new_ids", None)
+    return J(st)
+
+
+@need_key
+async def ext_actions(request):
+    rows = db.query("SELECT a.*, g.name AS group_name, g.url AS group_url FROM automation_actions a "
+                    "LEFT JOIN fb_groups g ON g.id=a.group_id WHERE a.status='pendente' AND a.mode='extension' "
+                    "ORDER BY a.id LIMIT 5")
+    for r in rows:
+        db.update("automation_actions", r["id"], {"status": "em_execucao", "executed_by": "extensao",
+                                                  "updated_at": db.now_iso()})
+    return J(rows)
+
+
+@need_key
+async def ext_action_result(request):
+    b = await body(request)
+    st = b.get("status")
+    if st not in automation.STATUS:
+        return J({"error": "status inválido"}, 400)
+    db.update("automation_actions", pid(request), {"status": st, "result": (b.get("result") or "")[:500],
+                                                   "updated_at": db.now_iso()})
+    return J({"ok": True})
+
+
+@need_key
+async def ext_event(request):
+    b = await body(request)
+    db.insert("extension_events", {"api_key_id": request.state.key["id"], "at": db.now_iso(),
+                                   "kind": b.get("kind", "log"), "detail": json.dumps(b, ensure_ascii=False)[:2000]})
+    if b.get("kind") == "error":
+        db.log("error", "extensao", b.get("message", "erro na extensão")[:300], b.get("detail"))
+    return J({"ok": True})
+
+
+@need_user
+async def ext_events(request):
+    return J(db.query("SELECT e.*, k.name AS key_name FROM extension_events e LEFT JOIN api_keys k ON k.id=e.api_key_id "
+                      "ORDER BY e.id DESC LIMIT 200"))
+
+
+async def health(request):
+    return PlainTextResponse("ok")
+
+
+routes = [
+    Route("/health", health),
+    Route("/api/login", login, methods=["POST"]),
+    Route("/api/setup", setup_status),
+    Route("/api/setup", setup, methods=["POST"]),
+    Route("/api/logout", logout, methods=["POST"]),
+    Route("/api/me", me),
+    Route("/api/stats", stats),
+    Route("/api/engine/{action}", engine_ctl, methods=["GET", "POST"]),
+    Route("/api/opportunities", opportunities),
+    Route("/api/opportunities.csv", opportunities_csv),
+    Route("/api/opportunities/seen", mark_all_seen, methods=["POST"]),
+    Route("/api/opportunities/{id:int}", opportunity, methods=["GET", "PATCH", "DELETE"]),
+    Route("/api/connectors", connectors),
+    Route("/api/sources/{id:int}/run", source_run, methods=["POST"]),
+    Route("/api/discovery/run", discovery_run, methods=["POST"]),
+    Route("/api/source_candidates/{id:int}/promote", candidate_promote, methods=["POST"]),
+    Route("/api/settings", settings, methods=["GET", "PUT"]),
+    Route("/api/logs", logs),
+    Route("/api/runs", runs),
+    Route("/api/discards", discards),
+    Route("/api/discards/{id:int}/restore", discard_restore, methods=["POST"]),
+    Route("/api/users", users, methods=["GET", "POST"]),
+    Route("/api/users/{id:int}", user_item, methods=["PATCH", "DELETE"]),
+    Route("/api/api_keys", api_keys, methods=["GET", "POST"]),
+    Route("/api/api_keys/{id:int}", api_key_item, methods=["DELETE"]),
+    Route("/api/automation_tasks/{id:int}/run", task_run, methods=["POST"]),
+    Route("/api/actions", actions),
+    Route("/api/actions/{id:int}", action_item, methods=["PATCH"]),
+    Route("/api/extension/events", ext_events),
+    Route("/api/ext/config", ext_config),
+    Route("/api/ext/ingest", ext_ingest, methods=["POST"]),
+    Route("/api/ext/actions", ext_actions),
+    Route("/api/ext/actions/{id:int}", ext_action_result, methods=["POST"]),
+    Route("/api/ext/event", ext_event, methods=["POST"]),
+    Route("/api/{table}", crud_list, methods=["GET", "POST"]),
+    Route("/api/{table}/{id:int}", crud_item, methods=["GET", "PATCH", "PUT", "DELETE"]),
+]

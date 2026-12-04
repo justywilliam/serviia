@@ -1,0 +1,480 @@
+/* SERVIIA — painel administrativo (sem dependências externas) */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const view = $("#view");
+let CATS = [], ME = null, CURRENT = "dashboard";
+
+async function api(path, opt = {}) {
+  const r = await fetch("/api" + path, {method: opt.method || "GET", credentials: "same-origin",
+    headers: {"Content-Type": "application/json"}, body: opt.body ? JSON.stringify(opt.body) : undefined});
+  if (r.status === 401) { showLogin(); throw new Error("não autenticado"); }
+  const ct = r.headers.get("content-type") || "";
+  const data = ct.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) { toast(data.error || "Erro"); throw new Error(data.error || r.status); }
+  return data;
+}
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.add("hidden"), 3200); }
+function modal(html) { $("#modalBody").innerHTML = html; $("#modal").classList.remove("hidden"); }
+function closeModal() { $("#modal").classList.add("hidden"); }
+$("#modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });
+const fmt = iso => iso ? new Date(iso).toLocaleString("pt-BR", {timeZone: "Europe/Madrid", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) : "—";
+const ago = iso => { if (!iso) return "nunca"; const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? "agora" : m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m/60)} h` : `${Math.round(m/1440)} d`; };
+const catName = s => (CATS.find(c => c.slug === s) || {}).name || s || "—";
+
+const FRESH = {hoje: ["Hoje", "ok"], ontem: ["Ontem", "info"], "2_dias": ["2 dias", "warn"], antiga: ["Antiga", ""], desconhecida: ["Data desconhecida", "bad"]};
+const SRC_STATUS = {identificado: "", em_analise: "info", aguardando_credenciais: "warn", em_desenvolvimento: "info",
+  funcionando: "ok", com_falha: "bad", indisponivel: "bad", descontinuado: ""};
+const OPP_STATUS = ["nova", "vista", "em_contato", "contratada", "descartada", "arquivada"];
+const INTENT = {procura_profissional: "Procura profissional", pedido_orcamento: "Pedido de orçamento", oferece_servico: "Oferece serviço",
+  empresa_anuncia: "Empresa anuncia", conversa: "Conversa", publicidade: "Publicidade", contratacao_realizada: "Já contratou", indefinido: "Indefinido"};
+const tag = (txt, cls = "") => `<span class="tag ${cls}">${esc(txt)}</span>`;
+const fresh = f => tag(...(FRESH[f] || [f, ""]));
+
+/* ------------------------------------------------------------ login / shell */
+let SETUP = false;
+async function showLogin() {
+  $("#shell").classList.add("hidden"); $("#login").classList.remove("hidden");
+  try { SETUP = (await (await fetch("/api/setup")).json()).needs_setup; } catch {}
+  $("#loginTitle").textContent = SETUP ? "Primeiro acesso: crie o usuário administrador (senha com 8+ caracteres)" : "Painel de oportunidades";
+  $("#loginForm button").textContent = SETUP ? "Criar e entrar" : "Entrar";
+}
+$("#loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const r = await fetch(SETUP ? "/api/setup" : "/api/login", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({username: f.get("username"), password: f.get("password")})});
+  if (!r.ok) { const d = await r.json().catch(() => ({})); $("#loginErr").textContent = d.error || "Usuário ou senha inválidos"; return; }
+  boot();
+});
+$("#logoutBtn").onclick = async e => { e.preventDefault(); await api("/logout", {method: "POST"}); showLogin(); };
+$("#nav").addEventListener("click", e => { const a = e.target.closest("a[data-v]"); if (a) go(a.dataset.v); });
+
+async function boot() {
+  try { ME = await api("/me"); } catch { return; }
+  SETUP = false;
+  $("#login").classList.add("hidden"); $("#shell").classList.remove("hidden");
+  $("#meName").textContent = ME.username;
+  CATS = await api("/categories");
+  go(location.hash.slice(1) || "dashboard");
+  refreshBadge(); setInterval(refreshBadge, 15000);
+}
+async function refreshBadge() {
+  try {
+    const s = await api("/engine/status");
+    const st = {rodando: "🟢 Robô rodando", pausado: "🟡 Robô pausado", parado: "⚪ Robô parado"}[s.state] || s.state;
+    $("#engineBadge").innerHTML = `${st}<br><span class="muted">${s.phase === "carga_inicial" ? "Carga inicial (3 dias)" : "Modo contínuo"}</span>`;
+    const o = await api("/opportunities?unseen=1&size=1"); $("#unseenBadge").textContent = o.total || "";
+  } catch {}
+}
+function go(v) {
+  CURRENT = v; location.hash = v;
+  $$("#nav a").forEach(a => a.classList.toggle("on", a.dataset.v === v));
+  (VIEWS[v] || VIEWS.dashboard)();
+}
+
+/* ------------------------------------------------------------ helpers de UI */
+function bars(rows, label = r => r.k) {
+  const max = Math.max(1, ...rows.map(r => r.n));
+  return rows.length ? rows.map(r => `<div class="bar"><span class="k" title="${esc(label(r))}">${esc(label(r))}</span>
+    <div class="track"><div class="fill" style="width:${(r.n / max * 100).toFixed(1)}%"></div></div><span class="n">${r.n}</span></div>`).join("")
+    : `<p class="muted">Sem dados ainda.</p>`;
+}
+function table(cols, rows, empty = "Nada por aqui ainda.") {
+  if (!rows.length) return `<div class="card muted">${empty}</div>`;
+  return `<div class="tablewrap"><table><thead><tr>${cols.map(c => `<th>${c[0]}</th>`).join("")}</tr></thead><tbody>${
+    rows.map(r => `<tr>${cols.map(c => `<td>${c[1](r)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+/* formulário genérico: fields = [{k, label, type: text|number|textarea|json|lines|select|bool, options, full}] */
+function formHtml(fields, obj = {}) {
+  return `<form class="form" id="gform">${fields.map(f => {
+    let v = obj[f.k]; let input;
+    if (f.type === "textarea") input = `<textarea name="${f.k}">${esc(v)}</textarea>`;
+    else if (f.type === "json") input = `<textarea name="${f.k}">${esc(JSON.stringify(v ?? f.def ?? {}, null, 2))}</textarea>`;
+    else if (f.type === "lines") input = `<textarea name="${f.k}">${esc((v || []).join("\n"))}</textarea>`;
+    else if (f.type === "select") input = `<select name="${f.k}">${f.options.map(o => { const [val, lab] = Array.isArray(o) ? o : [o, o];
+      return `<option value="${esc(val)}" ${String(v ?? f.def ?? "") === String(val) ? "selected" : ""}>${esc(lab)}</option>`; }).join("")}</select>`;
+    else if (f.type === "bool") input = `<select name="${f.k}"><option value="1" ${v ? "selected" : ""}>Sim</option><option value="0" ${!v ? "selected" : ""}>Não</option></select>`;
+    else input = `<input name="${f.k}" type="${f.type === "number" ? "number" : "text"}" value="${esc(v ?? f.def ?? "")}">`;
+    return `<label class="${f.full || ["textarea", "json", "lines"].includes(f.type) ? "full" : ""}">${esc(f.label)}${input}</label>`;
+  }).join("")}</form>`;
+}
+function readForm(fields) {
+  const fd = new FormData($("#gform")); const out = {};
+  for (const f of fields) {
+    let v = fd.get(f.k);
+    if (f.type === "number") v = v === "" ? null : Number(v);
+    else if (f.type === "bool") v = v === "1" ? 1 : 0;
+    else if (f.type === "lines") v = v.split("\n").map(s => s.trim()).filter(Boolean);
+    else if (f.type === "json") { try { v = JSON.parse(v || "null"); } catch { throw new Error(`JSON inválido em "${f.label}"`); } }
+    out[f.k] = v;
+  }
+  return out;
+}
+function editModal(title, fields, obj, onSave, extra = "") {
+  modal(`<h2>${esc(title)}</h2>${formHtml(fields, obj)}${extra}<div class="row" style="margin-top:14px;justify-content:flex-end">
+    <button class="btn" id="mCancel">Cancelar</button><button class="btn primary" id="mSave">Salvar</button></div>`);
+  $("#mCancel").onclick = closeModal;
+  $("#mSave").onclick = async () => { try { await onSave(readForm(fields)); closeModal(); toast("Salvo"); } catch (e) { toast(e.message); } };
+}
+async function crudView({table: t, title, subtitle, fields, cols, newObj = {}}) {
+  const rows = await api("/" + t);
+  view.innerHTML = `<div class="head"><div><h1>${title}</h1><p class="muted">${subtitle}</p></div>
+    <button class="btn primary" id="addBtn">+ Adicionar</button></div>${table([...cols, ["", r => `<button class="btn sm" data-edit="${r.id}">Editar</button> <button class="btn sm danger" data-del="${r.id}">Excluir</button>`]], rows)}`;
+  const reload = () => crudView({table: t, title, subtitle, fields, cols, newObj});
+  $("#addBtn").onclick = () => editModal("Adicionar", fields, newObj, async d => { await api("/" + t, {method: "POST", body: d}); reload(); });
+  view.onclick = async e => {
+    const ed = e.target.dataset.edit, del = e.target.dataset.del;
+    if (ed) { const r = rows.find(x => x.id == ed); editModal("Editar", fields, r, async d => { await api(`/${t}/${ed}`, {method: "PATCH", body: d}); reload(); }); }
+    if (del && confirm("Excluir este registro?")) { await api(`/${t}/${del}`, {method: "DELETE"}); reload(); }
+  };
+}
+
+/* ------------------------------------------------------------ views */
+const VIEWS = {};
+
+VIEWS.dashboard = async () => {
+  const s = await api("/stats");
+  const e = s.engine;
+  view.innerHTML = `
+  <div class="head"><div><h1>Visão geral</h1><p class="muted">Robô: <b>${esc(e.state)}</b> · fase: <b>${e.phase === "carga_inicial" ? "carga inicial (hoje, ontem, anteontem)" : "contínuo — só publicações novas"}</b> · último ciclo: ${ago(e.last_cycle)}</p></div>
+  <div class="row"><button class="btn primary" data-eng="start">▶ Iniciar</button><button class="btn" data-eng="pause">⏸ Pausar</button>
+  <button class="btn" data-eng="restart">↻ Reiniciar</button><button class="btn" data-eng="reset">Refazer carga inicial</button><button class="btn danger" data-eng="stop">■ Parar</button></div></div>
+  <div class="kpis">
+    <div class="kpi"><div class="v">${s.total}</div><div class="l">Oportunidades no total</div></div>
+    <div class="kpi"><div class="v">${s.today}</div><div class="l">Encontradas hoje</div></div>
+    <div class="kpi"><div class="v">${s.unseen}</div><div class="l">Novas não visualizadas</div></div>
+    <div class="kpi"><div class="v">${s.by_freshness.hoje}</div><div class="l">Publicadas hoje</div></div>
+    <div class="kpi"><div class="v">${s.dup_discarded}</div><div class="l">Duplicadas descartadas</div></div>
+    <div class="kpi"><div class="v">${s.old_discarded}</div><div class="l">Antigas descartadas</div></div>
+    <div class="kpi"><div class="v">${s.sources_ok}<span class="muted" style="font-size:14px"> / ${s.sources_active}</span></div><div class="l">Fontes funcionando</div></div>
+    <div class="kpi"><div class="v" style="color:${s.sources_failed ? "var(--bad)" : "inherit"}">${s.sources_failed}</div><div class="l">Fontes com falha</div></div>
+    <div class="kpi"><div class="v">${s.pending_actions}</div><div class="l">Ações de automação pendentes</div></div>
+  </div>
+  <div class="cols">
+    <div class="card"><h2>Por categoria</h2>${bars(s.by_category, r => catName(r.k))}</div>
+    <div class="card"><h2>Por cidade / bairro</h2>${bars(s.by_location)}</div>
+    <div class="card"><h2>Por plataforma</h2>${bars(s.by_platform)}</div>
+    <div class="card"><h2>Atualidade (data original)</h2>${bars(Object.entries(s.by_freshness).map(([k, n]) => ({k: FRESH[k][0], n})))}</div>
+    <div class="card"><h2>Descartes por motivo</h2>${bars(s.discards_by_reason)}</div>
+  </div>
+  <div class="card"><h2>Pesquisas recentes</h2>${table([["Fonte", r => esc(r.source_name)], ["Início", r => fmt(r.started_at)],
+    ["Status", r => tag(r.status, r.status === "ok" ? "ok" : r.status === "erro" ? "bad" : "warn")], ["Fase", r => esc(r.phase)],
+    ["Lidos", r => r.fetched], ["Novas", r => r.new_count], ["Fundidas", r => r.merged], ["Descartadas", r => r.discarded],
+    ["Erro", r => `<span class="muted">${esc((r.error || "").slice(0, 120))}</span>`]], s.recent_runs)}</div>`;
+  $$("[data-eng]").forEach(b => b.onclick = async () => {
+    const a = b.dataset.eng;
+    if (a === "reset" && !confirm("Refazer a carga inicial dos últimos 3 dias?")) return;
+    await api(`/engine/${a === "reset" ? "restart" : a}`, {method: "POST", body: {reset_initial: a === "reset"}});
+    toast("OK"); refreshBadge(); VIEWS.dashboard();
+  });
+};
+
+let OPPF = {page: 1, order: "recentes"};
+VIEWS.opps = async () => {
+  const [sources, locs] = await Promise.all([api("/stats"), api("/locations")]);
+  const parents = CATS.filter(c => !c.parent_slug);
+  view.innerHTML = `
+  <div class="head"><div><h1>Oportunidades</h1><p class="muted">Pessoas procurando contratar serviços. Clique para ver o texto completo, links e histórico.</p></div>
+    <div class="row"><button class="btn" id="seenAll">Marcar todas como vistas</button><a class="btn" id="csv">Exportar CSV</a></div></div>
+  <div class="filters">
+    <input id="fq" placeholder="Buscar no texto, título ou autor…" value="${esc(OPPF.q || "")}">
+    <select id="fcategory"><option value="">Categoria</option>${parents.map(c => `<option value="${c.slug}">${esc(c.name)}</option>`).join("")}</select>
+    <select id="flocation"><option value="">Localidade</option>${locs.map(l => `<option>${esc(l.name)}</option>`).join("")}</select>
+    <select id="fplatform"><option value="">Plataforma</option>${sources.by_platform.map(p => `<option>${esc(p.k)}</option>`).join("")}</select>
+    <select id="ffreshness"><option value="">Atualidade</option><option value="recentes">Últimos 3 dias</option><option value="hoje">Hoje</option><option value="ontem">Ontem</option><option value="2_dias">2 dias</option><option value="desconhecida">Data desconhecida</option></select>
+    <select id="fstatus"><option value="">Status</option>${OPP_STATUS.map(s => `<option>${s}</option>`).join("")}</select>
+    <select id="forder"><option value="recentes">Mais recentes</option><option value="score">Maior qualidade</option><option value="descoberta">Descoberta</option></select>
+  </div>
+  <div class="row" style="margin-bottom:10px"><label class="row" style="color:var(--ink)"><input type="checkbox" id="funseen" style="width:auto" ${OPPF.unseen ? "checked" : ""}> Só não vistas</label>
+    <label class="row" style="color:var(--ink)">Qualidade mínima <input id="fmin_score" type="number" style="width:80px" value="${esc(OPPF.min_score || "")}"></label></div>
+  <div id="oppList"></div>`;
+  for (const k of ["category", "location", "platform", "freshness", "status", "order"]) $("#f" + k).value = OPPF[k] || (k === "order" ? "recentes" : "");
+  const upd = () => { OPPF = {page: 1, q: $("#fq").value, category: $("#fcategory").value, location: $("#flocation").value,
+    platform: $("#fplatform").value, freshness: $("#ffreshness").value, status: $("#fstatus").value, order: $("#forder").value,
+    unseen: $("#funseen").checked ? "1" : "", min_score: $("#fmin_score").value}; loadOpps(); };
+  $$(".filters select, #funseen, #fmin_score").forEach(el => el.onchange = upd);
+  let deb; $("#fq").oninput = () => { clearTimeout(deb); deb = setTimeout(upd, 350); };
+  $("#seenAll").onclick = async () => { await api("/opportunities/seen", {method: "POST"}); loadOpps(); refreshBadge(); };
+  $("#csv").onclick = () => location.href = "/api/opportunities.csv?" + new URLSearchParams(clean(OPPF));
+  loadOpps();
+};
+const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== "" && v != null));
+async function loadOpps() {
+  const d = await api("/opportunities?" + new URLSearchParams(clean(OPPF)));
+  const pages = Math.max(1, Math.ceil(d.total / d.size));
+  $("#oppList").innerHTML = `<p class="muted">${d.total} oportunidades</p>` + (d.items.map(o => `
+    <div class="opp ${o.seen ? "" : "unseen"}" data-id="${o.id}">
+      <div><div class="t">${esc(o.service_label || catName(o.category_slug))} ${o.location_name ? "· " + esc(o.location_name) : ""}</div>
+        <div class="x">${esc(o.title ? o.title + "\n" : "")}${esc(o.text)}</div>
+        <div class="meta">${fresh(o.freshness)} ${tag(o.platform || "?", "brand")} ${tag(INTENT[o.intent] || o.intent)}
+          ${o.urgency === "alta" ? tag("Urgente", "bad") : ""} ${o.duplicates_count ? tag(`+${o.duplicates_count} fontes`, "info") : ""}
+          ${tag(o.status, o.status === "nova" ? "ok" : "")} <span class="muted" style="font-size:12px">publicada ${fmt(o.published_at)} · encontrada ${fmt(o.discovered_at)}${o.author_name ? " · " + esc(o.author_name) : ""}</span></div></div>
+      <div class="score">${o.score ?? "—"}<small>qualidade</small></div></div>`).join("") || `<div class="card muted">Nenhuma oportunidade com esses filtros.</div>`) +
+    `<div class="pager"><button class="btn sm" id="pPrev" ${d.page <= 1 ? "disabled" : ""}>‹</button> ${d.page} / ${pages} <button class="btn sm" id="pNext" ${d.page >= pages ? "disabled" : ""}>›</button></div>`;
+  $("#pPrev").onclick = () => { OPPF.page--; loadOpps(); };
+  $("#pNext").onclick = () => { OPPF.page++; loadOpps(); };
+  $$(".opp").forEach(el => el.onclick = () => oppDetail(el.dataset.id));
+}
+async function oppDetail(id) {
+  const o = await api("/opportunities/" + id);
+  const sd = o.score_detail || {};
+  modal(`<div class="head"><div><h2>${esc(o.service_label || catName(o.category_slug))}</h2>${fresh(o.freshness)} ${tag(INTENT[o.intent] || o.intent)} ${tag(o.platform || "?", "brand")}</div>
+    <div class="score">${o.score}<small>qualidade</small></div></div>
+    ${o.title ? `<b>${esc(o.title)}</b>` : ""}<div class="fulltext">${esc(o.text)}</div>
+    <div class="kv">
+      <div>Categoria</div><div>${esc(catName(o.category_slug))}${o.subcategory_slug ? " › " + esc(catName(o.subcategory_slug)) : ""}</div>
+      <div>Localidade</div><div>${esc(o.location_name || "não identificada")}</div>
+      <div>Autor</div><div>${esc(o.author_name || "—")} ${o.author_url ? `· <a href="${esc(o.author_url)}" target="_blank" rel="noopener">perfil</a>` : ""}</div>
+      <div>Telefone público</div><div>${esc(o.phone || "—")}</div>
+      <div>Publicação</div><div><a href="${esc(o.url)}" target="_blank" rel="noopener">abrir publicação ↗</a></div>
+      <div>Data original</div><div>${fmt(o.published_at)} <span class="muted">(${esc(o.date_certainty)}; original: "${esc(o.published_raw)}")</span></div>
+      <div>Descoberta</div><div>${fmt(o.discovered_at)}</div>
+      <div>Intenção</div><div>${esc(INTENT[o.intent] || o.intent)} (${Math.round((o.intent_conf || 0) * 100)}%) ${o.urgency ? "· urgência " + esc(o.urgency) : ""}</div>
+      <div>Classificação</div><div>${esc(o.class_method)} · confiança ${Math.round((o.class_conf || 0) * 100)}% · idioma ${esc(o.language)}</div>
+      <div>Pontuação</div><div>${Object.entries(sd).filter(([k]) => typeof sd[k] === "number").map(([k, v]) => `${esc(k)} ${v}`).join(" · ")}
+        ${sd.termos ? `<br><span class="muted">termos: ${esc(sd.termos.join(", "))}</span>` : ""}${sd.ia ? `<br><span class="muted">IA: ${esc(sd.ia)}</span>` : ""}</div>
+    </div>
+    <h2>Fontes (${o.sources.length})</h2>${table([["Plataforma", r => esc(r.platform)], ["Link", r => `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc((r.url || "").slice(0, 70))}</a>`], ["Autor", r => esc(r.author_name || "")], ["Encontrada", r => fmt(r.discovered_at)]], o.sources)}
+    <h2 style="margin-top:14px">Histórico</h2>${table([["Quando", r => fmt(r.at)], ["Evento", r => esc(r.event)], ["Detalhe", r => esc(r.detail || "")]], o.history)}
+    <div class="row" style="margin-top:14px;justify-content:space-between"><div class="row">Status:
+      <select id="oStatus" style="width:auto">${OPP_STATUS.map(s => `<option ${s === o.status ? "selected" : ""}>${s}</option>`).join("")}</select></div>
+      <div class="row"><button class="btn danger" id="oDel">Excluir registro</button><button class="btn" onclick="closeModal()">Fechar</button></div></div>`);
+  $("#oStatus").onchange = async e => { await api("/opportunities/" + id, {method: "PATCH", body: {status: e.target.value}}); toast("Status atualizado"); };
+  $("#oDel").onclick = async () => { if (confirm("Excluir definitivamente (GDPR)?")) { await api("/opportunities/" + id, {method: "DELETE"}); closeModal(); loadOpps(); } };
+  refreshBadge();
+}
+
+const SOURCE_FIELDS = [
+  {k: "name", label: "Nome"}, {k: "connector", label: "Conector", type: "select", options: []},
+  {k: "url", label: "Endereço"}, {k: "status", label: "Estado", type: "select", options: Object.keys(SRC_STATUS)},
+  {k: "active", label: "Ativa", type: "bool"}, {k: "interval_minutes", label: "Intervalo (min) — vazio = padrão", type: "number"},
+  {k: "config", label: "Configuração do conector (JSON)", type: "json"},
+  {k: "content_type", label: "Tipo de conteúdo"}, {k: "categories", label: "Categorias relevantes"},
+  {k: "access", label: "Possibilidade de acesso"}, {k: "method", label: "Método de integração"},
+  {k: "auth_required", label: "Autenticação"}, {k: "api_required", label: "API"},
+  {k: "est_cost", label: "Custo estimado"}, {k: "restrictions", label: "Restrições técnicas"},
+  {k: "features", label: "Funcionalidades disponíveis", full: true}, {k: "notes", label: "Observações", type: "textarea"},
+];
+VIEWS.sources = async () => {
+  const [rows, conns] = await Promise.all([api("/sources"), api("/connectors")]);
+  SOURCE_FIELDS[1].options = conns.map(c => [c.key, c.label]);
+  view.innerHTML = `<div class="head"><div><h1>Fontes de pesquisa</h1><p class="muted">Cada fonte tem conector próprio. Uma falha não interrompe as outras. Estado real — "funcionando" só depois de uma coleta bem-sucedida.</p></div>
+    <button class="btn primary" id="addSrc">+ Nova fonte</button></div>
+  ${table([["Fonte", r => `<b>${esc(r.name)}</b><br><span class="muted">${esc(r.url || "")}</span>`],
+    ["Conector", r => `<code>${esc(r.connector)}</code>`], ["Estado", r => tag(r.status, SRC_STATUS[r.status])],
+    ["Ativa", r => r.active ? tag("ativa", "ok") : tag("inativa")], ["Última execução", r => ago(r.last_run_at)],
+    ["Último sucesso", r => ago(r.last_success_at)], ["Achadas", r => r.items_total],
+    ["Erro", r => `<span class="muted" title="${esc(r.last_error || "")}">${esc((r.last_error || "").slice(0, 70))}</span>`],
+    ["", r => `<button class="btn sm" data-run="${r.id}">Rodar agora</button> <button class="btn sm" data-tog="${r.id}">${r.active ? "Desativar" : "Ativar"}</button> <button class="btn sm" data-ed="${r.id}">Editar</button> <button class="btn sm danger" data-del="${r.id}">×</button>`]], rows)}`;
+  $("#addSrc").onclick = () => editModal("Nova fonte", SOURCE_FIELDS, {connector: "html_generic", status: "identificado", active: 0, config: {}},
+    async d => { await api("/sources", {method: "POST", body: d}); VIEWS.sources(); });
+  view.onclick = async e => {
+    const d = e.target.dataset; const r = rows.find(x => x.id == (d.run || d.tog || d.ed || d.del));
+    if (d.run) { e.target.textContent = "rodando…"; const res = await api(`/sources/${d.run}/run`, {method: "POST"});
+      toast(res.error ? "Erro: " + res.error.slice(0, 120) : res.push_only ? "Fonte alimentada pela extensão" : `${res.fetched} lidos · ${res.new} novas · ${res.merged} fundidas · ${res.discarded} descartadas`); VIEWS.sources(); }
+    if (d.tog) { await api(`/sources/${d.tog}`, {method: "PATCH", body: {active: r.active ? 0 : 1}}); VIEWS.sources(); }
+    if (d.ed) editModal("Editar fonte", SOURCE_FIELDS, r, async x => { await api(`/sources/${d.ed}`, {method: "PATCH", body: x}); VIEWS.sources(); });
+    if (d.del && confirm("Excluir a fonte?")) { await api(`/sources/${d.del}`, {method: "DELETE"}); VIEWS.sources(); }
+  };
+};
+
+VIEWS.discovery = async () => {
+  const rows = await api("/source_candidates");
+  view.innerHTML = `<div class="head"><div><h1>Descoberta de fontes</h1><p class="muted">Procura sites, fóruns e classificados onde pessoas pedem serviços. Analise e promova para fonte.</p></div>
+    <button class="btn primary" id="disc">Procurar novas fontes</button></div>
+  ${table([["Domínio", r => `<b>${esc(r.domain)}</b><br><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title || r.url)}</a>`],
+    ["Trecho", r => `<span class="muted">${esc(r.snippet || "")}</span>`], ["Encontrada por", r => esc(r.found_by)],
+    ["Estado", r => tag(r.status, SRC_STATUS[r.status])],
+    ["", r => `<button class="btn sm" data-pro="${r.id}">Virar fonte</button> <button class="btn sm" data-ign="${r.id}">Ignorar</button>`]], rows, "Nenhum candidato ainda. Clique em “Procurar novas fontes”.")}`;
+  $("#disc").onclick = async e => { e.target.textContent = "Procurando…"; const r = await api("/discovery/run", {method: "POST"}); toast(`${r.added} novos candidatos`); VIEWS.discovery(); };
+  view.onclick = async e => {
+    if (e.target.dataset.pro) { await api(`/source_candidates/${e.target.dataset.pro}/promote`, {method: "POST"}); toast("Criada em Fontes (inativa, em análise)"); VIEWS.discovery(); }
+    if (e.target.dataset.ign) { await api(`/source_candidates/${e.target.dataset.ign}`, {method: "PATCH", body: {status: "descontinuado"}}); VIEWS.discovery(); }
+  };
+};
+
+VIEWS.categories = async () => {
+  await crudView({table: "categories", title: "Categorias de serviços",
+    subtitle: "Edite sem mexer no código. Palavras-chave em espanhol, português e inglês (uma por linha). Frases implícitas = pedidos que não usam o nome do serviço.",
+    fields: [{k: "name", label: "Nome"}, {k: "slug", label: "Identificador (sem espaços)"},
+      {k: "parent_slug", label: "Categoria pai (vazio = principal)", type: "select", options: [["", "— principal —"], ...CATS.filter(c => !c.parent_slug).map(c => [c.slug, c.name])]},
+      {k: "priority", label: "Prioridade (1-10)", type: "number"}, {k: "active", label: "Ativa", type: "bool"},
+      {k: "keywords", label: "Palavras-chave", type: "lines"}, {k: "phrases", label: "Frases implícitas", type: "lines"},
+      {k: "negative", label: "Termos negativos (descartam)", type: "lines"}],
+    cols: [["Nome", r => `${r.parent_slug ? "↳ " : "<b>"}${esc(r.name)}${r.parent_slug ? "" : "</b>"}`], ["Slug", r => `<code>${esc(r.slug)}</code>`],
+      ["Palavras", r => `<span class="muted">${esc((r.keywords || []).slice(0, 8).join(", "))}${(r.keywords || []).length > 8 ? "…" : ""}</span>`],
+      ["Ativa", r => r.active ? tag("sim", "ok") : tag("não")]],
+    newObj: {active: 1, priority: 5, keywords: [], phrases: [], negative: []}});
+  CATS = await api("/categories");
+};
+
+VIEWS.locations = () => crudView({table: "locations", title: "Localidades",
+  subtitle: "Cidades, bairros, regiões e países. Aliases = outras grafias (ex.: Alacant, Elx). Pronto para expandir para Espanha, Portugal e Brasil.",
+  fields: [{k: "name", label: "Nome"}, {k: "kind", label: "Tipo", type: "select", options: ["bairro", "municipio", "regiao", "provincia", "pais"]},
+    {k: "parent", label: "Pertence a"}, {k: "country", label: "País (ES/PT/BR…)"}, {k: "province", label: "Província/estado"},
+    {k: "priority", label: "Prioridade", type: "number"}, {k: "active", label: "Ativa", type: "bool"}, {k: "aliases", label: "Aliases (um por linha)", type: "lines"}],
+  cols: [["Nome", r => `<b>${esc(r.name)}</b>`], ["Tipo", r => esc(r.kind)], ["Pertence a", r => esc(r.parent || "")],
+    ["Aliases", r => `<span class="muted">${esc((r.aliases || []).join(", "))}</span>`], ["Ativa", r => r.active ? tag("sim", "ok") : tag("não")]],
+  newObj: {kind: "municipio", country: "ES", active: 1, priority: 5, aliases: []}});
+
+let AUTOTAB = "groups";
+VIEWS.automation = async () => {
+  const [groups, tpls, tasks, acts, settings] = await Promise.all([api("/fb_groups"), api("/automation_templates"), api("/automation_tasks"), api("/actions"), api("/settings")]);
+  const gName = id => (groups.find(g => g.id == id) || {}).name || id;
+  view.innerHTML = `<div class="head"><div><h1>Automação do Facebook</h1><p class="muted">Módulo separado do motor de pesquisa. Os grupos cadastrados aqui também são os que a extensão lê para achar oportunidades.</p></div>
+    <div class="row">Automação ${settings.automation_enabled ? tag("ligada", "ok") : tag("desligada")}<button class="btn" id="autoTog">${settings.automation_enabled ? "Desligar" : "Ligar"} rotinas</button></div></div>
+  <div class="tabs">${[["groups", `Grupos (${groups.length})`], ["tpls", `Modelos (${tpls.length})`], ["tasks", `Rotinas (${tasks.length})`], ["acts", `Fila de ações (${acts.filter(a => ["pendente", "aguardando_confirmacao", "em_execucao"].includes(a.status)).length})`]]
+    .map(([k, l]) => `<a data-tab="${k}" class="${AUTOTAB === k ? "on" : ""}">${l}</a>`).join("")}</div><div id="autoBody"></div>`;
+  $("#autoTog").onclick = async () => { await api("/settings", {method: "PUT", body: {automation_enabled: !settings.automation_enabled}}); VIEWS.automation(); };
+  $$(".tabs a").forEach(a => a.onclick = () => { AUTOTAB = a.dataset.tab; VIEWS.automation(); });
+  const body = $("#autoBody");
+  const parents = [["", "—"], ...CATS.filter(c => !c.parent_slug).map(c => [c.slug, c.name])];
+  const sub = (t, fields, cols, rows, newObj, extraBtns = () => "") => {
+    body.innerHTML = `<div class="row" style="justify-content:flex-end;margin-bottom:10px"><button class="btn primary" id="aAdd">+ Adicionar</button></div>` +
+      table([...cols, ["", r => `${extraBtns(r)} <button class="btn sm" data-ae="${r.id}">Editar</button> <button class="btn sm danger" data-ad="${r.id}">×</button>`]], rows);
+    $("#aAdd").onclick = () => editModal("Adicionar", fields, newObj, async d => { await api("/" + t, {method: "POST", body: d}); VIEWS.automation(); });
+    body.onclick = async e => {
+      const d = e.target.dataset;
+      if (d.ae) editModal("Editar", fields, rows.find(r => r.id == d.ae), async x => { await api(`/${t}/${d.ae}`, {method: "PATCH", body: x}); VIEWS.automation(); });
+      if (d.ad && confirm("Excluir?")) { await api(`/${t}/${d.ad}`, {method: "DELETE"}); VIEWS.automation(); }
+      if (d.arun) { const r = await api(`/automation_tasks/${d.arun}/run`, {method: "POST"}); toast(`${r.created} ações criadas`); AUTOTAB = "acts"; VIEWS.automation(); }
+    };
+  };
+  if (AUTOTAB === "groups") sub("fb_groups",
+    [{k: "name", label: "Nome do grupo"}, {k: "url", label: "Link do grupo"}, {k: "group_id", label: "ID do grupo (opcional)"},
+     {k: "membership", label: "Relação", type: "select", options: [["admin", "Administrado por mim"], ["membro", "Sou membro"], ["terceiro", "Grupo de terceiros"]]},
+     {k: "category_slug", label: "Categoria", type: "select", options: parents}, {k: "region", label: "Região"},
+     {k: "active", label: "Ativo (a extensão lê este grupo)", type: "bool"}, {k: "notes", label: "Notas", type: "textarea"}],
+    [["Grupo", r => `<b>${esc(r.name)}</b><br><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url || "")}</a>`],
+     ["Relação", r => tag({admin: "Administro", membro: "Membro", terceiro: "Terceiros"}[r.membership] || r.membership, r.membership === "admin" ? "ok" : r.membership === "membro" ? "info" : "")],
+     ["Categoria", r => esc(catName(r.category_slug))], ["Região", r => esc(r.region || "")], ["Ativo", r => r.active ? tag("sim", "ok") : tag("não")]],
+    groups, {membership: "membro", active: 1});
+  if (AUTOTAB === "tpls") sub("automation_templates",
+    [{k: "name", label: "Nome"}, {k: "kind", label: "Tipo", type: "select", options: [["post", "Publicação"], ["comment", "Comentário"]]},
+     {k: "category_slug", label: "Categoria", type: "select", options: parents}, {k: "language", label: "Idioma", type: "select", options: ["es", "pt", "en"]},
+     {k: "active", label: "Ativo", type: "bool"},
+     {k: "text", label: "Texto — use {grupo}, {regiao} e variações {Hola|Buenas|Hola a todos}", type: "textarea"}],
+    [["Modelo", r => `<b>${esc(r.name)}</b>`], ["Tipo", r => esc(r.kind)], ["Idioma", r => esc(r.language)],
+     ["Texto", r => `<span class="muted">${esc((r.text || "").slice(0, 140))}</span>`]],
+    tpls, {kind: "post", language: "es", active: 1, text: ""});
+  if (AUTOTAB === "tasks") sub("automation_tasks",
+    [{k: "name", label: "Nome da rotina"}, {k: "kind", label: "Tipo", type: "select", options: [["post", "Publicação"], ["comment", "Comentário"]]},
+     {k: "template_id", label: "Modelo", type: "select", options: tpls.map(t => [t.id, t.name])},
+     {k: "mode", label: "Execução", type: "select", options: [["extension", "Pela extensão (navegador)"], ["api", "Graph API (se houver token)"], ["manual", "Manual (só preparar)"]]},
+     {k: "active", label: "Ativa", type: "bool"},
+     {k: "group_ids", label: "Grupos (JSON com IDs) — ex.: [1,2,3]. IDs: " + groups.map(g => `${g.id}=${g.name}`).join(", "), type: "json", def: []},
+     {k: "schedule", label: 'Horários (JSON) — ex.: {"days":[0,1,2,3,4],"times":["09:30","19:00"]} (0=segunda)', type: "json", def: {days: [0, 1, 2, 3, 4, 5, 6], times: ["10:00"]}}],
+    [["Rotina", r => `<b>${esc(r.name)}</b>`], ["Modelo", r => esc((tpls.find(t => t.id == r.template_id) || {}).name || "—")],
+     ["Grupos", r => esc((r.group_ids || []).map(gName).join(", "))], ["Horários", r => esc(((r.schedule || {}).times || []).join(", "))],
+     ["Execução", r => esc(r.mode)], ["Ativa", r => r.active ? tag("sim", "ok") : tag("não")], ["Última", r => ago(r.last_run_at)]],
+    tasks, {kind: "post", mode: "extension", active: 0, group_ids: [], schedule: {days: [0, 1, 2, 3, 4, 5, 6], times: ["10:00"]}},
+    r => `<button class="btn sm" data-arun="${r.id}">Executar agora</button>`);
+  if (AUTOTAB === "acts") {
+    body.innerHTML = table([["Quando", r => fmt(r.created_at)], ["Rotina", r => esc(r.task_name || "")],
+      ["Grupo", r => `<a href="${esc(r.group_url)}" target="_blank" rel="noopener">${esc(r.group_name || "")}</a>`],
+      ["Texto", r => `<span class="muted">${esc((r.text || "").slice(0, 160))}</span> <a data-copy="${r.id}">copiar</a>`],
+      ["Execução", r => esc(r.mode)], ["Status", r => tag(r.status, r.status === "executada" ? "ok" : r.status === "falha" ? "bad" : "warn")],
+      ["Resultado", r => `<span class="muted">${esc((r.result || "").slice(0, 80))}</span>`],
+      ["", r => ["executada", "cancelada"].includes(r.status) ? "" : `<button class="btn sm" data-done="${r.id}">Marcar executada</button> <button class="btn sm" data-cancel="${r.id}">Cancelar</button>`]], acts);
+    body.onclick = async e => {
+      const d = e.target.dataset;
+      if (d.copy) { await navigator.clipboard.writeText(acts.find(a => a.id == d.copy).text); toast("Texto copiado"); }
+      if (d.done) { await api(`/actions/${d.done}`, {method: "PATCH", body: {status: "executada", result: "marcada manualmente"}}); VIEWS.automation(); }
+      if (d.cancel) { await api(`/actions/${d.cancel}`, {method: "PATCH", body: {status: "cancelada"}}); VIEWS.automation(); }
+    };
+  }
+};
+
+VIEWS.extension = async () => {
+  const [keys, evs] = await Promise.all([api("/api_keys"), api("/extension/events")]);
+  view.innerHTML = `<div class="head"><div><h1>Extensão Chrome</h1><p class="muted">A extensão lê os grupos do Facebook (e outros sites) no navegador logado e envia ao servidor. Crie uma chave e cole na extensão.</p></div>
+    <button class="btn primary" id="newKey">+ Nova chave</button></div><div id="keyOut"></div>
+  <div class="card" style="margin-bottom:14px"><h2>Como instalar</h2><ol class="muted" style="margin:0;padding-left:18px">
+    <li>No Chrome, abra <code>chrome://extensions</code> e ligue o <b>Modo do desenvolvedor</b>.</li>
+    <li><a href="/static/serviia-extensao.zip" download>Baixe a extensão aqui</a> e descompacte numa pasta do computador.</li>
+    <li>Clique em <b>Carregar sem compactação</b> e escolha a pasta descompactada.</li>
+    <li>Abra a extensão, informe o endereço deste painel (<code>${esc(location.origin)}</code>) e a chave criada aqui.</li>
+    <li>Cadastre os grupos em <b>Automação Facebook › Grupos</b> e inicie o robô. A extensão percorre os grupos sozinha a cada ciclo.</li></ol></div>
+  <h2>Chaves</h2>${table([["Nome", r => esc(r.name)], ["Prefixo", r => `<code>${esc(r.prefix)}…</code>`], ["Ativa", r => r.active ? tag("sim", "ok") : tag("revogada", "bad")],
+    ["Criada", r => fmt(r.created_at)], ["Último uso", r => ago(r.last_used_at)], ["", r => r.active ? `<button class="btn sm danger" data-rev="${r.id}">Revogar</button>` : ""]], keys)}
+  <h2 style="margin-top:16px">Atividade da extensão</h2>${table([["Quando", r => fmt(r.at)], ["Chave", r => esc(r.key_name || "")], ["Tipo", r => esc(r.kind)],
+    ["Detalhe", r => `<span class="muted">${esc((r.detail || "").slice(0, 200))}</span>`]], evs)}`;
+  $("#newKey").onclick = async () => { const r = await api("/api_keys", {method: "POST", body: {name: prompt("Nome da chave", "Chrome principal") || "Extensão"}});
+    $("#keyOut").innerHTML = `<div class="card" style="margin-bottom:14px"><b>Copie agora — ela não será mostrada de novo:</b><div class="keybox">${esc(r.key)}</div></div>`; };
+  view.onclick = async e => { if (e.target.dataset.rev && confirm("Revogar a chave?")) { await api(`/api_keys/${e.target.dataset.rev}`, {method: "DELETE"}); VIEWS.extension(); } };
+};
+
+let HISTTAB = "runs";
+VIEWS.history = async () => {
+  const lvl = HISTTAB === "errors" ? "?level=error" : "";
+  const rows = HISTTAB === "runs" ? await api("/runs") : await api("/logs" + lvl);
+  view.innerHTML = `<div class="head"><div><h1>Histórico e erros</h1><p class="muted">Pesquisas realizadas, atividades e falhas de cada módulo.</p></div></div>
+    <div class="tabs">${[["runs", "Pesquisas"], ["logs", "Atividades"], ["errors", "Erros e falhas"]].map(([k, l]) => `<a data-tab="${k}" class="${HISTTAB === k ? "on" : ""}">${l}</a>`).join("")}</div>
+    ${HISTTAB === "runs" ? table([["Fonte", r => esc(r.source_name)], ["Início", r => fmt(r.started_at)], ["Fim", r => fmt(r.finished_at)],
+      ["Status", r => tag(r.status, r.status === "ok" ? "ok" : r.status === "erro" ? "bad" : "warn")], ["Fase", r => esc(r.phase)],
+      ["Lidos", r => r.fetched], ["Novas", r => r.new_count], ["Fundidas", r => r.merged], ["Descartadas", r => r.discarded], ["Obs.", r => `<span class="muted">${esc(r.error || "")}</span>`]], rows)
+    : table([["Quando", r => fmt(r.at)], ["Nível", r => tag(r.level, r.level === "error" ? "bad" : r.level === "warn" ? "warn" : "")], ["Módulo", r => esc(r.module)],
+      ["Mensagem", r => esc(r.message)], ["Detalhe", r => `<span class="muted">${esc((r.detail || "").slice(0, 300))}</span>`]], rows)}`;
+  $$(".tabs a").forEach(a => a.onclick = () => { HISTTAB = a.dataset.tab; VIEWS.history(); });
+};
+
+let DISCR = "";
+VIEWS.discards = async () => {
+  const d = await api("/discards" + (DISCR ? "?reason=" + DISCR : ""));
+  view.innerHTML = `<div class="head"><div><h1>Descartes</h1><p class="muted">Nada é apagado em silêncio: tudo que foi descartado fica aqui com o motivo, para auditoria. Dá para restaurar.</p></div>
+    <select id="dr" style="width:auto"><option value="">Todos os motivos</option>${Object.entries(d.reasons).map(([k, v]) => `<option value="${k}" ${k === DISCR ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
+  ${table([["Quando", r => fmt(r.at)], ["Motivo", r => tag(d.reasons[r.reason] || r.reason, r.reason === "duplicada" ? "info" : "")],
+    ["Texto", r => `${r.title ? `<b>${esc(r.title)}</b><br>` : ""}<span class="muted">${esc((r.excerpt || "").slice(0, 220))}</span>`],
+    ["Plataforma", r => esc(r.platform || "")], ["Detalhe", r => `<span class="muted">${esc(r.detail || "")}${r.duplicate_of ? ` → #${r.duplicate_of}` : ""}</span>`],
+    ["", r => `<a href="${esc(r.url)}" target="_blank" rel="noopener">abrir</a> ${r.reason !== "duplicada" ? `<button class="btn sm" data-rest="${r.id}">Restaurar</button>` : ""}`]], d.items)}`;
+  $("#dr").onchange = e => { DISCR = e.target.value; VIEWS.discards(); };
+  view.onclick = async e => { if (e.target.dataset.rest) { await api(`/discards/${e.target.dataset.rest}/restore`, {method: "POST"}); toast("Restaurada como oportunidade"); VIEWS.discards(); } };
+};
+
+const SETTING_LABELS = {
+  default_interval_minutes: "Intervalo padrão entre pesquisas (min)", initial_days: "Dias da carga inicial",
+  overlap_minutes: "Margem de sobreposição entre consultas (min)", max_workers: "Fontes em paralelo",
+  source_timeout_seconds: "Tempo máximo por fonte (s)", failures_to_mark_failed: "Falhas seguidas para marcar 'com falha'",
+  accept_unknown_dates: "Guardar publicações sem data (separadas)", historical_search_days: "Pesquisa histórica (dias, 0 = desligada)",
+  min_intent_confidence: "Confiança mínima de intenção (0-1)", accepted_intents: "Intenções aceitas",
+  dedup_similarity: "Similaridade para duplicata (0-1)", dedup_similarity_same_author: "Similaridade p/ mesmo autor/telefone",
+  dedup_window_days: "Janela de deduplicação (dias)", dedup_use_ai: "Usar IA na deduplicação", store_phones: "Guardar telefones públicos",
+  retention_days: "Retenção de dados (dias)", search_queries_per_run: "Consultas por execução (buscador)",
+  search_engine_freshness: "Atualidade no buscador (d/w)", languages: "Idiomas", score_weights: "Pesos da pontuação",
+  ai_classification: "Classificação (auto / regras / ia)", extension_scroll_rounds: "Extensão: rolagens por grupo",
+  extension_delay_seconds: "Extensão: pausa entre ações [mín, máx] (s)", extension_groups_per_cycle: "Extensão: grupos por ciclo",
+  extension_cycle_minutes: "Extensão: intervalo entre ciclos (min)", ui_page_size: "Itens por página", automation_enabled: "Rotinas de automação ligadas",
+};
+VIEWS.settings = async () => {
+  const s = await api("/settings");
+  const keys = Object.keys(SETTING_LABELS).filter(k => k in s);
+  const users = ME.role === "admin" ? await api("/users") : [];
+  view.innerHTML = `<div class="head"><div><h1>Configurações</h1><p class="muted">Todos os parâmetros operacionais. Durante os testes nada é limite definitivo.</p></div>
+    <button class="btn primary" id="saveSet">Salvar</button></div>
+  <div class="card"><form class="form" id="setForm">${keys.map(k => {
+    const v = s[k]; const lab = esc(SETTING_LABELS[k]);
+    if (typeof v === "boolean") return `<label>${lab}<select name="${k}" data-t="bool"><option value="1" ${v ? "selected" : ""}>Sim</option><option value="0" ${!v ? "selected" : ""}>Não</option></select></label>`;
+    if (typeof v === "number") return `<label>${lab}<input name="${k}" data-t="num" type="number" step="any" value="${v}"></label>`;
+    if (typeof v === "object") return `<label class="full">${lab}<textarea name="${k}" data-t="json">${esc(JSON.stringify(v))}</textarea></label>`;
+    return `<label>${lab}<input name="${k}" value="${esc(v)}"></label>`;
+  }).join("")}</form></div>
+  ${ME.role === "admin" ? `<h2 style="margin-top:18px">Usuários do painel</h2>${table([["Usuário", r => esc(r.username)], ["Papel", r => esc(r.role)], ["Último login", r => fmt(r.last_login)],
+    ["", r => `<button class="btn sm" data-pw="${r.id}">Trocar senha</button> ${r.id !== ME.id ? `<button class="btn sm danger" data-ud="${r.id}">Remover</button>` : ""}`]], users)}
+    <button class="btn" id="addUser" style="margin-top:10px">+ Usuário</button>` : ""}`;
+  $("#saveSet").onclick = async () => {
+    const out = {};
+    try { $$("#setForm [name]").forEach(el => { const t = el.dataset.t; out[el.name] = t === "bool" ? el.value === "1" : t === "num" ? Number(el.value) : t === "json" ? JSON.parse(el.value) : el.value; }); }
+    catch { return toast("JSON inválido em algum campo"); }
+    await api("/settings", {method: "PUT", body: out}); toast("Configurações salvas");
+  };
+  if (ME.role !== "admin") return;
+  $("#addUser").onclick = async () => { const u = prompt("Usuário"); const p = u && prompt("Senha (mín. 6)"); if (p) { await api("/users", {method: "POST", body: {username: u, password: p, role: "operador"}}); VIEWS.settings(); } };
+  view.onclick = async e => {
+    if (e.target.dataset.pw) { const p = prompt("Nova senha (mín. 6)"); if (p && p.length >= 6) { await api(`/users/${e.target.dataset.pw}`, {method: "PATCH", body: {password: p}}); toast("Senha alterada"); } }
+    if (e.target.dataset.ud && confirm("Remover usuário?")) { await api(`/users/${e.target.dataset.ud}`, {method: "DELETE"}); VIEWS.settings(); }
+  };
+};
+
+window.closeModal = closeModal;
+boot();
