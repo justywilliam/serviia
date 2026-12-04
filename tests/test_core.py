@@ -145,16 +145,14 @@ def test_each_source_has_own_initial_load(src):
     assert st["new"] == 0
 
 
-def test_renda_extra_accepts_offers(src):
-    st = ingest([item("Alquilo cuenta de Glovo en Alicante, disponible ya. Interesados WhatsApp 612 000 111", "https://x/g"),
-                 item("Necesito niñera para mis dos hijos por las tardes en San Vicente, tel 699 111 222", "https://x/n"),
-                 item("Busco una cuenta de Glovo para alquilar en Alicante", "https://x/b", author="Pepe"),
+def test_only_people_needing_a_service(src):
+    st = ingest([item("Necesito niñera para mis dos hijos por las tardes en San Vicente, tel 699 111 222", "https://x/n"),
+                 item("Se me ha roto el grifo de la cocina, alguien que me lo arregle en Elche?", "https://x/f", author="Luis"),
+                 item("Alquilo cuenta de Glovo en Alicante, disponible ya", "https://x/g", author="Pepe"),
                  item("Mochila de reparto Glovo 35 euros, vendo", "https://x/m", author="Ana2"),
                  item("Busco trabajo de limpieza por horas en Alicante, tengo experiencia", "https://x/t", author="Rosa")], src)
     assert st["new"] == 2
-    cats = {r["category_slug"] for r in db.query("SELECT category_slug FROM opportunities")}
-    assert cats == {"renda-extra", "criancas"}
-    assert db.scalar("SELECT COUNT(*) AS n FROM opportunities WHERE phone IS NOT NULL") == 2
+    assert {r["category_slug"] for r in db.query("SELECT category_slug FROM opportunities")} == {"criancas", "reformas"}
 
 
 def test_extension_tasks_order_and_rotation():
