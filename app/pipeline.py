@@ -29,11 +29,17 @@ DISCARD_REASONS = {
 
 REL_DATE = re.compile(r"\b(hace|ha|faz|há)\s+(\d+|un|una|uma|um)\s+(minutos?|min|horas?|h|d[ií]as?|semanas?|meses|mes)\b"
                       r"|\b(\d+)\s+(minutes?|hours?|days?|weeks?)\s+ago\b|\b(hoy|ayer|hoje|ontem|today|yesterday)\b", re.I)
+ABS_DATE = re.compile(r"\b\d{1,2} de [a-zçé]{3,10}( de \d{4})?( (às|a las|at|as) \d{1,2}:\d{2})?", re.I)
+SHORT_DATE = re.compile(r"(?<![\w:])(\d{1,2})\s?(min|h|d|sem)\b", re.I)
 
 
-def date_from_text(text):
-    """Classificados (Milanuncios, Wallapop) trazem a idade no texto: 'Hace 28 horas'."""
-    m = REL_DATE.search(text or "")
+def date_from_text(text, header=None):
+    """Data escrita no post: 'Hace 28 horas', 'há 1 hora', '4 de dezembro de 2026 às 10:57', ou '1 h' no cabeçalho."""
+    for src in (header or "", text or ""):
+        m = ABS_DATE.search(src) or REL_DATE.search(src)
+        if m:
+            return m.group(0)
+    m = SHORT_DATE.search(header or "")
     return m.group(0) if m else None
 
 
@@ -42,7 +48,8 @@ def has_direct_link(item):
     if not url or url == (item.get("_page") or "").strip():
         return False
     if "facebook.com" in url:
-        return bool(re.search(r"/(posts|permalink)/|story_fbid=|/permalink\.php", url))
+        # link do post, ou o link da pessoa dentro do grupo (mostra os posts dela no grupo)
+        return bool(re.search(r"/(posts|permalink)/|story_fbid=|/permalink\.php|/groups/[^/]+/user/\d+", url))
     if re.search(r"[?&](s|q|keywords)=|/app/search|/anuncios-en-", url):
         return False  # página de busca/categoria, não é o anúncio
     return True
@@ -109,7 +116,7 @@ def find_existing(item, canon):
                    (item.get("platform"), str(item["platform_id"])))
         if r:
             return r["opportunity_id"], "id_da_plataforma"
-    if canon:
+    if canon and not re.search(r"/groups/[^/]+/user/\d+", canon):  # link da pessoa ≠ link do post
         r = db.one("SELECT opportunity_id FROM opportunity_sources WHERE canonical_url=?", (canon,))
         if r:
             return r["opportunity_id"], "url_canonica"
@@ -187,7 +194,7 @@ def process(ctx, item):
         return "conhecida", existing
 
     # data original
-    raw_date = item.get("published") or date_from_text(full)
+    raw_date = item.get("published") or date_from_text(full, item.get("header"))
     if raw_date and not item.get("published"):
         item["published"] = raw_date
     pub_dt, cert = parse_date(raw_date)

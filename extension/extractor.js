@@ -21,41 +21,48 @@
     });
   }
 
-  function hoverLinks(article) {
-    // O Facebook só preenche o href do link da data ao passar o mouse
-    article.querySelectorAll("a").forEach(a => {
+  function hoverLinks(root) {
+    // o Facebook só preenche o link do post ao passar o mouse sobre a data
+    root.querySelectorAll("a").forEach(a => {
       const h = a.getAttribute("href") || "";
-      if (h === "#" || h.includes("__cft__")) a.dispatchEvent(new MouseEvent("mouseover", {bubbles: true}));
+      if (!/\/(posts|permalink)\//.test(h)) {
+        ["mouseover", "mouseenter", "pointerover", "pointerenter", "focus"].forEach(t =>
+          a.dispatchEvent(new (t.startsWith("pointer") ? PointerEvent : t === "focus" ? FocusEvent : MouseEvent)(t, {bubbles: true})));
+      }
     });
   }
 
-  function fbPost(article) {
-    if (article.parentElement && article.parentElement.closest('[role="article"]')) return null; // comentário
-    hoverLinks(article);
-    const links = [...article.querySelectorAll("a[href]")];
-    const perma = links.find(a => /\/groups\/[^/]+\/(posts|permalink)\/\d+|\/permalink\.php\?|story_fbid=|\/posts\/[\w]+/.test(a.href));
-    const timeA = perma || links.find(a => TIME_RE.test((a.innerText || a.getAttribute("aria-label") || "").trim()));
-    let pid = null;
-    const m = perma && perma.href.match(/(?:posts|permalink)\/(\d+)|story_fbid=(\d+)/);
-    if (m) pid = m[1] || m[2];
-    const msgEl = article.querySelector(SEL.message);
+  function fbPost(post) {
+    if (post.parentElement && post.parentElement.closest(SEL.article)) return null; // comentário dentro de post
+    hoverLinks(post);
+    const links = [...post.querySelectorAll("a[href]")];
+    const perma = links.find(a => /\/groups\/[^/]+\/(posts|permalink)\/\d+|story_fbid=|\/posts\/pfbid/.test(a.href));
+    const userLink = links.find(a => /\/groups\/[^/]+\/user\/\d+/.test(a.href));
+    const msgEl = post.querySelector(SEL.message);
     let text = msgEl ? msgEl.innerText : "";
     if (!text) {
-      const blocks = [...article.querySelectorAll('div[dir="auto"]')].map(d => d.innerText.trim()).filter(t => t.length > 25);
+      const blocks = [...post.querySelectorAll('div[dir="auto"]')].map(d => d.innerText.trim()).filter(t => t.length > 15);
       text = blocks.sort((a, b) => b.length - a.length)[0] || "";
     }
-    const authorA = article.querySelector(SEL.author);
-    const published = timeA ? (timeA.getAttribute("aria-label") || timeA.innerText || "").trim() : null;
     text = (text || "").replace(/\s*(…\s*)?(ver m[aá]s|see more|ver mais)\s*$/i, "").trim();
-    if (!text || text.length < 15) return null;
-    const groupName = (document.querySelector('h1') || {}).innerText || document.title;
+    if (!text || text.length < 10) return null;
+    const authorA = post.querySelector(SEL.author);
+    // cabeçalho do post (autor, "1 h", "Sexta, 4 de dezembro às 10:57"): o servidor tira a data daqui
+    const full = (post.innerText || "").replace(/(Facebook\s*){2,}/g, " ");
+    const header = full.split(text.slice(0, 20))[0].slice(0, 500);
+    const timeA = perma || links.find(a => TIME_RE.test((a.innerText || a.getAttribute("aria-label") || "").trim()));
+    const published = timeA ? (timeA.getAttribute("aria-label") || timeA.innerText || "").trim() : null;
+    let pid = null;
+    const m = perma && perma.href.match(/(?:posts|permalink)\/(\d+|pfbid\w+)|story_fbid=(\d+)/);
+    if (m) pid = m[1] || m[2];
+    const groupName = (document.querySelector("h1") || {}).innerText || document.title;
     return {
       platform: "facebook", platform_id: pid,
-      url: perma ? perma.href : location.href,
-      text: text.trim(), author_name: authorA ? authorA.innerText.trim() : null,
-      author_url: authorA ? authorA.href.split("?")[0] : null,
-      published: published && published.length < 60 ? published : null,
-      group_name: groupName ? groupName.trim().slice(0, 120) : null,
+      url: perma ? perma.href : (userLink ? userLink.href.split("?")[0] : null),
+      text, author_name: authorA ? authorA.innerText.trim() : null,
+      author_url: authorA ? authorA.href.split("?")[0] : (userLink ? userLink.href.split("?")[0] : null),
+      published: published && published.length < 80 && !/^facebook/i.test(published) ? published : null,
+      header, group_name: groupName ? groupName.trim().slice(0, 120) : null,
     };
   }
 
@@ -80,7 +87,7 @@
     if (location.hostname.includes("facebook.com")) {
       const arts = [...document.querySelectorAll(SEL.article)];
       const items = arts.map(fbPost).filter(Boolean);
-      const uniq = new Map(); items.forEach(i => uniq.set(i.platform_id || i.text.slice(0, 120), i));
+      const uniq = new Map(); items.forEach(i => uniq.set(i.text.slice(0, 120), i));
       return [...uniq.values()];
     }
     return genericItems();
@@ -91,12 +98,25 @@
     const rounds = opts.scroll_rounds ?? 8;
     const [dmin, dmax] = opts.delay_seconds || [4, 9];
     const all = new Map();
+    let idle = 0;
     for (let i = 0; i <= rounds; i++) {
       expand(document);
-      await sleep(rnd(800, 1600));
-      for (const it of extract()) all.set(it.platform_id || it.url + it.text.slice(0, 80), it);
-      if (i < rounds) { window.scrollBy({top: window.innerHeight * rnd(0.7, 1.1), behavior: "smooth"}); await sleep(rnd(dmin, dmax) * 1000); }
+      await sleep(rnd(900, 1600));
+      let added = 0;
+      for (const it of extract()) {
+        const k = it.text.slice(0, 120);
+        const prev = all.get(k);
+        if (!prev) added++;
+        // guarda a versão mais completa (com link do post e data)
+        if (!prev || (!prev.platform_id && it.platform_id) || (!prev.published && it.published)) all.set(k, it);
+      }
+      idle = added ? 0 : idle + 1;
+      if (idle >= 3) break;               // fim do feed: nada novo em 3 rolagens
+      if (i < rounds) { window.scrollBy({top: window.innerHeight * rnd(0.8, 1.2), behavior: "smooth"}); await sleep(rnd(dmin, dmax) * 1000); }
     }
+    // última passada: dá tempo do Facebook preencher os links
+    await sleep(1500);
+    for (const it of extract()) { const k = it.text.slice(0, 120); const prev = all.get(k); if (prev && !prev.platform_id && it.platform_id) all.set(k, it); }
     return [...all.values()];
   }
 

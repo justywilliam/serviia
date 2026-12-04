@@ -153,7 +153,9 @@ def detect_intent(norm, raw_text=""):
         return ("empresa_anuncia" if business else "oferece_servico"), 0.9
     if re.search(P_ADDRESS, norm) and not re.search(r"\b(se busca|se necesita|necesito|busco a|buscamos)\b", norm):
         return ("empresa_anuncia" if business else "oferece_servico"), 0.8
-    if re.search(P_RATE, raw_text.lower()) and seek < 3:
+    first_person = re.search(r"\b(cobro|mi precio|mis precios|mi tarifa|mis servicios|precio por hora|economico|economica|"
+                             r"presupuesto gratis|cobro por hora)\b", norm)
+    if re.search(P_RATE, raw_text.lower()) and seek < 3 and first_person:
         return "oferece_servico", 0.6
     if offer >= 3 and offer >= seek:
         return ("empresa_anuncia" if business else "oferece_servico"), min(0.95, 0.55 + offer * 0.1)
@@ -182,6 +184,10 @@ def classify_rules(title, text, cats=None, locs=None):
     intent, iconf = detect_intent(norm, full)
     loc = match_location(norm, locs)
     urgency = "alta" if re.search(P_URGENT, norm) else None
+    # vaga curta: "Operario de Fábrica Alimentaria 13€/H +34 666..." = alguém oferecendo trabalho
+    if cat and intent in ("indefinido", "conversa") and (re.search(P_RATE, full.lower()) or extract_phones(full)) \
+            and not re.search(P_JOBSEEKER, norm):
+        intent, iconf = "procura_profissional", 0.6
     cconf = 0.0 if not cat else min(0.95, 0.35 + strength * 0.12)
     return {
         "category_slug": cat, "subcategory_slug": sub, "matched_terms": terms,

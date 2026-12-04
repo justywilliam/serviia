@@ -452,7 +452,7 @@ const SETTING_LABELS = {
   dedup_window_days: "Janela de deduplicação (dias)", dedup_use_ai: "Usar IA na deduplicação", store_phones: "Guardar telefones públicos",
   retention_days: "Retenção de dados (dias)", search_queries_per_run: "Consultas por execução (buscador)",
   search_engine_freshness: "Atualidade no buscador (d/w)", languages: "Idiomas", score_weights: "Pesos da pontuação",
-  ai_classification: "Classificação (auto / regras / ia)", category_intents: "Intenções aceitas por categoria", extension_scroll_rounds: "Extensão: rolagens por grupo",
+  ai_classification: "Classificação (auto / regras / ia)", category_intents: "Intenções aceitas por categoria", extension_scroll_rounds: "Extensão: rolagens por grupo (visitas seguintes)", extension_initial_scroll_rounds: "Extensão: rolagens na 1ª visita (cobre 3 dias)",
   extension_delay_seconds: "Extensão: pausa entre ações [mín, máx] (s)", extension_groups_per_cycle: "Extensão: grupos por ciclo", extension_pages_per_cycle: "Extensão: buscas de classificados por ciclo",
   extension_cycle_minutes: "Extensão: intervalo entre ciclos (min)", ui_page_size: "Itens por página", automation_enabled: "Rotinas de automação ligadas",
 };

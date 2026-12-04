@@ -28,7 +28,8 @@ DEFAULT_SETTINGS = {
     "score_weights": {"intencao": 30, "atualidade": 25, "localizacao": 20, "contato": 10,
                       "detalhe": 10, "categoria": 5},
     "ai_classification": "auto",           # auto (usa IA se houver chave) | regras | ia
-    "extension_scroll_rounds": 5,
+    "extension_scroll_rounds": 6,               # visitas seguintes: só o que é novo
+    "extension_initial_scroll_rounds": 25,      # 1ª visita ao grupo: rola fundo e cobre 3 dias
     "extension_delay_seconds": [2.5, 5],
     "extension_groups_per_cycle": 100,
     "extension_pages_per_cycle": 100,
@@ -109,6 +110,16 @@ CATEGORIES = [
     ("animais", "Cuidadores de animais", None,
      ["paseador de perros", "pasear a mi perro", "cuidar mi perro", "cuidar a mi gato", "pet sitter",
       "dog walker", "passeador de caes", "cuidar do meu cachorro"], [], ["vendo cachorro", "regalo gatitos"]),
+    ("emprego", "Vagas de trabalho", None,
+     ["operario", "operaria", "operario de fabrica", "peon", "mozo de almacen", "mozo", "almacen", "carretillero",
+      "camarero", "camarera", "ayudante de cocina", "cocinero", "friegaplatos", "dependiente", "dependienta",
+      "reponedor", "cajera", "repartidor", "conductor", "chofer", "recolector", "campo", "naves", "fabrica",
+      "envasado", "manipulador de alimentos", "alimentaria", "limpieza industrial", "jornada completa",
+      "media jornada", "incorporacion inmediata", "se busca personal", "se necesita personal", "oferta de empleo",
+      "oferta de trabajo", "vacante", "contrato", "sueldo", "salario", "€/h", "euros la hora",
+      "vaga", "vagas", "garcom", "ajudante", "operador", "waiter", "warehouse", "kitchen porter", "job offer"],
+     ["se busca personal", "buscamos personal", "se necesitan trabajadores", "precisamos de funcionarios"],
+     ["busco trabajo", "busco empleo"]),
     ("outros", "Outros serviços", None,
      ["cocinera", "cocinero particular", "planchar", "plancha", "costurera", "arreglos de ropa",
       "informatico", "tecnico informatico", "arreglar ordenador", "passadeira", "costureira",

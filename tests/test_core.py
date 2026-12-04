@@ -201,3 +201,16 @@ def test_learning_does_not_block_good_requests():
     assert learned_similarity(bad, "MINI EXCAVADORA 3.900 € BAIMSE BM10 nueva, motor KOPP") >= 0.6
     rej = "Me ofrezco como limpiadora por horas en Alicante, experiencia y referencias"
     assert learned_similarity(rej, "Busco limpiadora por horas en Alicante para mi piso") < 0.6
+
+
+def test_facebook_new_layout_items(src):
+    from app.pipeline import date_from_text
+    assert date_from_text("Operario", "Jhön Câcęrės 1h, há ± uma hora Sexta, 4 de dezembro de 2026 às 10:57 ·")
+    c = classify_rules("", "Operario de Fábrica Alimentaria 13€/H +34 666 91 57 52")
+    assert c["category_slug"] == "emprego" and c["intent"] == "procura_profissional"
+    it = {"platform": "facebook", "url": "https://www.facebook.com/groups/2822319858096398/user/100008113895207/",
+          "text": "Operario de Fábrica Alimentaria 13€/H +34 666 91 57 52", "author_name": "Jhön",
+          "header": "Jhön Câcęrės 1h, há ± uma hora", "published": None}
+    it2 = dict(it, text="Se necesita camarero para fin de semana en Alicante, 12€/hora, llamar 611 222 333")
+    st = ingest([it, it2], src)
+    assert st["new"] == 2

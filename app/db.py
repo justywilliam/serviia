@@ -217,11 +217,21 @@ CREATE TABLE IF NOT EXISTS extension_events (
 """
 
 
+MIGRATIONS = ["ALTER TABLE fb_groups ADD COLUMN last_read_at TEXT",
+              "ALTER TABLE fb_groups ADD COLUMN last_read_count INTEGER"]
+
+
 def init_schema():
     with connect() as con:
         cur = con.cursor()
         for stmt in [s.strip() for s in SCHEMA.split(";") if s.strip()]:
             cur.execute(stmt)
+    for m in MIGRATIONS:  # colunas novas em bancos já existentes
+        try:
+            with connect() as con:
+                con.cursor().execute(m)
+        except Exception:
+            pass
 
 
 # ------------------------------------------------------------------ settings
