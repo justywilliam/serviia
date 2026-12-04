@@ -683,7 +683,12 @@ def _ext_tasks(s, pages, groups, fb, advance=False):
                                 "id": g["id"], "name": g["name"], "url": g["url"], "open_url": url,
                                 "region": g["region"], "deep": deep, "cutoff_ms": int(cutoff.timestamp() * 1000),
                                 "max_rounds": int(s.get("extension_max_rounds_deep", 80) if deep else s.get("extension_max_rounds_today", 40))})
-    # intercala: 2 grupos, 1 busca, 2 grupos, 1 busca...
+    # modo "só aluguéis" (Home): primeiro TODOS os sites, lidos inteiros; depois os grupos do Facebook
+    if list(s.get("run_modules") or []) == ["home"]:
+        for t in page_tasks:
+            t["scroll_rounds"] = int(s.get("home_page_scroll_rounds", 10))
+        return page_tasks + group_tasks
+    # modo completo: intercala 2 grupos, 1 busca, 2 grupos, 1 busca...
     tasks, gi, pi = [], 0, 0
     while gi < len(group_tasks) or pi < len(page_tasks):
         for _ in range(2):

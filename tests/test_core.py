@@ -248,3 +248,13 @@ def test_salary_means_vacancy():
     for t in ["Familia en Alicante: cuidadora interna, pagamos 1.100€ al mes, alta en la seguridad social",
               "Señora mayor necesita compañía por las tardes en San Juan, se paga 9€ la hora"]:
         assert classify_rules("", t)["intent"] == "procura_profissional", t
+
+
+def test_home_only_sites_first_then_groups():
+    from app.api import _ext_tasks
+    g = [{"id": i, "name": f"g{i}", "url": f"https://www.facebook.com/groups/{i}/", "region": "Alicante",
+          "module": "home", "last_read_at": None, "deep_reads": 0} for i in range(4)]
+    pages = [(f"https://site{i}.es/x", "home") for i in range(5)]
+    t = _ext_tasks({"run_modules": ["home"]}, pages, g, {"last_success_at": None})
+    assert [x["type"] for x in t] == ["page"] * 5 + ["group"] * 4
+    assert all(x["scroll_rounds"] >= 10 for x in t if x["type"] == "page")

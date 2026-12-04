@@ -329,10 +329,47 @@ SOURCES = [
 
 HOME_GROUPS = [('habitacionesenalicante', 'Alquiler habitaciones en Alicante', 'Alicante'), ('526221087822123', 'Alquiler pisos y habitaciones Alicante', 'Alicante'), ('151857665492', 'Alquileres en Alicante', 'Alicante'), ('1606997213422616', 'Alquiler habitaciones Alicante para estudiantes', 'Alicante'), ('1475066603164660', 'Alquiler de pisos, habitaciones, estudios Alicante', 'Alicante'), ('2511841125877775', 'Alquiler de habitaciones Alicante', 'Alicante'), ('347504991424419', 'Pisos Alicante 2026', 'Alicante'), ('1796800464477064', 'Alquiler de habitaciones en Alicante - Rooms for rent', 'Alicante'), ('1555240085215378', 'Anuncios Alicante', 'Alicante'), ('2707148146256033', 'Venta & alquiler de inmuebles Alicante', 'Alicante'), ('PisosyCasasAlicante', 'Pisos y casas en venta y alquiler Alicante', 'Alicante'), ('403704786635648', 'Vendo, alquilo o busco piso en Alicante', 'Alicante'), ('CasasPisosInmueblesVentaAlquilerAlicante', 'Casas, pisos e inmuebles alquiler Alicante', 'Alicante'), ('3340499052761077', 'Piso alquiler Alicante', 'Alicante'), ('3399711440146649', 'Alquiler habitaciones Benidorm, Elche, Alicante', 'Elche'), ('1101274891385477', 'Habitaciones en Alicante, Elche y alrededores', 'Elche'), ('960619725318945', 'Alquileres en Elche de casas y pisos', 'Elche'), ('959290719520746', 'Se alquilan viviendas y habitaciones en Elche', 'Elche'), ('8928668187176142', 'Alquilamos habitación Elche', 'Elche'), ('alquilerelche', 'Elche - Alquiler de pisos y habitaciones', 'Elche'), ('946880528696917', 'Venta y alquiler de pisos en Elche', 'Elche'), ('127414347865723', 'Elche alquiler habitaciones', 'Elche'), ('oportunidadeselche', 'Oportunidades viviendas Elche (venta y alquiler)', 'Elche'), ('108272998913886', 'Alquileres y venta en Torrevieja y alrededores', 'Torrevieja'), ('3717638971618521', 'Alquileres Torrevieja', 'Torrevieja'), ('1105616896143526', 'Alquileres Torrevieja particulares', 'Torrevieja'), ('5516466051782346', 'Alquiler en Torrevieja y Orihuela Costa', 'Torrevieja'), ('2017512801875188', 'Torrevieja - Orihuela Costa alquiler larga temporada', 'Torrevieja'), ('1049453796189150', 'Alquiler y venta de propiedades en Torrevieja', 'Torrevieja')]
 
+HOME_PORTAL_URLS = [
+    "https://www.idealista.com/alquiler-habitacion/alicante-alacant-alicante/?ordenado-por=fecha-publicacion-desc",
+    "https://www.idealista.com/alquiler-viviendas/alicante-alacant-alicante/?ordenado-por=fecha-publicacion-desc",
+    "https://www.idealista.com/alquiler-habitacion/elche-elx-alicante/?ordenado-por=fecha-publicacion-desc",
+    "https://www.idealista.com/alquiler-viviendas/elche-elx-alicante/?ordenado-por=fecha-publicacion-desc",
+    "https://www.idealista.com/alquiler-habitacion/torrevieja-alicante/?ordenado-por=fecha-publicacion-desc",
+    "https://www.idealista.com/alquiler-viviendas/torrevieja-alicante/?ordenado-por=fecha-publicacion-desc",
+    "https://www.idealista.com/alquiler-habitacion/sant-vicent-del-raspeig-san-vicente-del-raspeig-alicante/?ordenado-por=fecha-publicacion-desc",
+    "https://www.idealista.com/alquiler-viviendas/sant-vicent-del-raspeig-san-vicente-del-raspeig-alicante/?ordenado-por=fecha-publicacion-desc",
+    "https://www.idealista.com/alquiler-habitacion/sant-joan-d-alacant-alicante/?ordenado-por=fecha-publicacion-desc",
+    "https://www.idealista.com/alquiler-viviendas/sant-joan-d-alacant-alicante/?ordenado-por=fecha-publicacion-desc",
+    "https://www.idealista.com/alquiler-habitacion/el-campello-alicante/?ordenado-por=fecha-publicacion-desc",
+    "https://www.idealista.com/alquiler-viviendas/el-campello-alicante/?ordenado-por=fecha-publicacion-desc",
+    "https://www.fotocasa.es/es/alquiler/habitaciones/alicante-alacant/todas-las-zonas/l?sortType=publicationDate",
+    "https://www.fotocasa.es/es/alquiler/viviendas/alicante-alacant/todas-las-zonas/l?sortType=publicationDate",
+    "https://www.fotocasa.es/es/alquiler/habitaciones/elche-elx/todas-las-zonas/l?sortType=publicationDate",
+    "https://www.fotocasa.es/es/alquiler/viviendas/elche-elx/todas-las-zonas/l?sortType=publicationDate",
+    "https://www.fotocasa.es/es/alquiler/habitaciones/torrevieja/todas-las-zonas/l?sortType=publicationDate",
+    "https://www.fotocasa.es/es/alquiler/viviendas/torrevieja/todas-las-zonas/l?sortType=publicationDate",
+    "https://es.wallapop.com/inmobiliaria/alquilar-habitacion/alicante",
+    "https://es.wallapop.com/inmobiliaria/alquilar-piso/alicante",
+    "https://es.wallapop.com/inmobiliaria/alquilar-casa/alicante",
+    "https://www.milanuncios.com/alquiler-de-habitaciones-en-alicante/?orden=date",
+    "https://www.milanuncios.com/alquiler-de-pisos-en-alicante/?orden=date",
+    "https://www.milanuncios.com/alquiler-de-casas-en-alicante/?orden=date",
+    "https://www.habitaclia.com/alquiler-alicante.htm?ordenar=mas_recientes",
+    "https://www.habitaclia.com/alquiler-elche_elx.htm?ordenar=mas_recientes",
+    "https://www.habitaclia.com/alquiler-torrevieja.htm?ordenar=mas_recientes",
+    "https://www.pisos.com/alquiler/pisos-alicante_alacant/fechareciente/",
+    "https://www.pisos.com/alquiler/casas-alicante_alacant/fechareciente/",
+    "https://www.enalquiler.com/alquiler-pisos-alicante.html",
+    "https://www.spotahome.com/es/s/alicante",
+    "https://rentyournest.com/es/ciudades/alicante-alacant/",
+]
+# URLs antigas que foram trocadas (ex.: Spotahome só quartos) — saem da lista no servidor
+HOME_PORTAL_URLS_OLD = ["https://www.spotahome.com/es/s/alicante/for-rent:rooms"]
+
 HOME_SOURCES = [
-    ("Home — portais de aluguel (extensão)", {"platform": "portais-home", "urls": ['https://www.idealista.com/alquiler-habitacion/alicante-alacant-alicante/?ordenado-por=fecha-publicacion-desc', 'https://www.idealista.com/alquiler-viviendas/alicante-alacant-alicante/?ordenado-por=fecha-publicacion-desc', 'https://www.idealista.com/alquiler-habitacion/elche-elx-alicante/?ordenado-por=fecha-publicacion-desc', 'https://www.idealista.com/alquiler-viviendas/elche-elx-alicante/?ordenado-por=fecha-publicacion-desc', 'https://www.idealista.com/alquiler-viviendas/torrevieja-alicante/?ordenado-por=fecha-publicacion-desc', 'https://www.idealista.com/alquiler-viviendas/sant-vicent-del-raspeig-san-vicente-del-raspeig-alicante/?ordenado-por=fecha-publicacion-desc', 'https://www.idealista.com/alquiler-viviendas/sant-joan-d-alacant-alicante/?ordenado-por=fecha-publicacion-desc', 'https://www.idealista.com/alquiler-viviendas/el-campello-alicante/?ordenado-por=fecha-publicacion-desc', 'https://www.fotocasa.es/es/alquiler/habitaciones/alicante-alacant/todas-las-zonas/l?sortType=publicationDate', 'https://www.fotocasa.es/es/alquiler/viviendas/alicante-alacant/todas-las-zonas/l?sortType=publicationDate', 'https://www.fotocasa.es/es/alquiler/viviendas/elche-elx/todas-las-zonas/l?sortType=publicationDate', 'https://www.fotocasa.es/es/alquiler/viviendas/torrevieja/todas-las-zonas/l?sortType=publicationDate', 'https://es.wallapop.com/inmobiliaria/alquilar-habitacion/alicante', 'https://es.wallapop.com/inmobiliaria/alquilar-piso/alicante', 'https://es.wallapop.com/inmobiliaria/alquilar-casa/alicante', 'https://www.milanuncios.com/alquiler-de-habitaciones-en-alicante/?orden=date', 'https://www.milanuncios.com/alquiler-de-pisos-en-alicante/?orden=date', 'https://www.habitaclia.com/alquiler-alicante.htm?ordenar=mas_recientes', 'https://www.habitaclia.com/alquiler-elche_elx.htm?ordenar=mas_recientes', 'https://www.habitaclia.com/alquiler-torrevieja.htm?ordenar=mas_recientes', 'https://www.pisos.com/alquiler/pisos-alicante_alacant/fechareciente/', 'https://www.enalquiler.com/alquiler-pisos-alicante.html', 'https://www.spotahome.com/es/s/alicante/for-rent:rooms', 'https://rentyournest.com/es/ciudades/alicante-alacant/']},
+    ("Home — portais de aluguel (extensão)", {"platform": "portais-home", "urls": HOME_PORTAL_URLS},
      1, "em_analise", "Idealista, Fotocasa, Wallapop, Milanuncios, Habitaclia, pisos.com, enalquiler, Spotahome, RentYourNest. "
-     "Listas ordenadas pelas mais recentes; a extensão lê o topo de cada uma. Edite/acrescente URLs aqui."),
+     "Todos os tipos: quarto, estúdio, piso (1 a 4+ quartos) e casa. Listas pelas mais recentes. Edite/acrescente URLs aqui."),
     ("WhatsApp — grupos (Home)", {"platform": "whatsapp", "groups": []}, 0, "identificado",
      "DESATIVADO. Para ligar: abra o WhatsApp Web (web.whatsapp.com) logado no número dedicado, escreva em 'groups' "
      "o nome exato de cada grupo (ex.: [\"Alquiler Alicante\", \"Pisos Elche\"]) e ative esta fonte."),
@@ -377,6 +414,15 @@ def run():
             db.insert("fb_groups", {"name": name, "url": f"https://www.facebook.com/groups/{gid}/", "group_id": gid,
                                     "membership": "terceiro", "region": region, "active": 1, "module": "home",
                                     "created_at": db.now_iso()})
+    # servidor já instalado: acrescenta as URLs novas dos portais (todos os tipos de imóvel), mantendo as extras do usuário
+    src = db.one("SELECT id, config FROM sources WHERE name=?", (HOME_SOURCES[0][0],))
+    if src:
+        cfg = db.jload(src["config"], {}) or {}
+        cur = [u for u in (cfg.get("urls") or []) if u not in HOME_PORTAL_URLS_OLD]
+        merged = HOME_PORTAL_URLS + [u for u in cur if u not in HOME_PORTAL_URLS]
+        if merged != (cfg.get("urls") or []):
+            cfg["urls"] = merged
+            db.update("sources", src["id"], {"config": cfg})
     for name, cfg, active, status, notes in HOME_SOURCES:
         if not db.one("SELECT id FROM sources WHERE name=?", (name,)):
             db.insert("sources", {"name": name, "connector": "extension", "url": "", "config": cfg, "active": active,
