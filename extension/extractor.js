@@ -97,7 +97,7 @@
 
   // Link do ANÚNCIO (nunca da agência, da foto ou da lista) em cada portal
   const AD_LINK = [
-    /idealista\.com\/inmueble\/\d+/, /fotocasa\.es\/es\/alquiler\/.+\/\d+\/d/, /milanuncios\.com\/[^?#]+-\d+\.htm/,
+    /idealista\.com\/(?:[a-z]{2}\/)?inmueble\/\d+/, /fotocasa\.es\/(?:[a-z]{2}\/)?(?:alquiler|rent)\/.+\/\d+\/d/, /milanuncios\.com\/[^?#]+-\d+\.htm/,
     /wallapop\.com\/item\//, /habitaclia\.com\/[^?#]*-i\d+/, /pisos\.com\/alquilar\/[^?#]+\d/,
     /enalquiler\.com\/[^?#]*\d{4,}/, /spotahome\.com\/[^?#]*\/\d{4,}/, /rentyournest\.com\/[^?#]*(propiedad|property|anuncio)/];
   function adLink(n) {
@@ -132,7 +132,8 @@
   }
 
   // ---------- Detalhe do anúncio: abre a página, clica em "Ver teléfono" e pega o número ----------
-  const PHONE_BTN = /(ver|mostrar|muestra|consultar)\s*(el\s*)?(tel[eé]fono|n[uú]mero|tel\.?)|^llamar$|^tel[eé]fono$|ver m[oó]vil/i;
+  const PHONE_BTN = /(ver|mostrar|muestra|consultar|view|show|see|veure)\s*(o\s*|el\s*|the\s*)?(tel[eé]fono|telefone|tel[eè]fon|phone( number)?|n[uú]mero|tel\.?)|^(llamar|ligar|call|trucar)$|^(tel[eé]fono|telefone|phone)$|ver m[oó]vil/i;
+  const PHONE_BTN_SEL = '.see-phones-btn, [class*="see-phone" i], [class*="show-phone" i], [class*="phone-btn" i], [class*="PhoneButton"], [data-testid*="phone" i] button, button[data-testid*="phone" i]';
   const PHONE_RE = /(?:\+|00)?\s?34[\s.-]?[6789](?:[\s.-]?\d){8}|\b[6789]\d{2}(?:[\s.-]?\d{2,3}){2,3}\b/g;
   function phonesIn(doc) {
     const out = [];
@@ -202,7 +203,8 @@
         }
         // aceita cookies só do necessário, se aparecer
         [...doc.querySelectorAll("button")].find(b => /^(rechazar|solo necesarias|continuar sin aceptar)/i.test((b.innerText || "").trim()))?.click();
-        const btns = [...doc.querySelectorAll('button, a, [role="button"], span')].filter(b => PHONE_BTN.test((b.innerText || b.getAttribute("aria-label") || "").trim()));
+        const btns = [...new Set([...doc.querySelectorAll(PHONE_BTN_SEL),
+          ...[...doc.querySelectorAll('button, a, [role="button"], span')].filter(b => PHONE_BTN.test((b.innerText || b.getAttribute("aria-label") || "").trim()))])];
         for (const b of btns.slice(0, 3)) { try { b.click(); } catch {} await sleep(rnd(1500, 2500)); if (phonesIn(doc).length) break; }
         let phones = phonesIn(doc);
         for (let i = 0; i < 4 && !phones.length && btns.length; i++) { await sleep(1000); phones = phonesIn(doc); }
@@ -266,7 +268,7 @@
     window.__serviiaStop = false;
     // página que não existe (endereço errado / anúncio apagado): não fica rolando à toa
     if (!location.hostname.includes("facebook.com") &&
-        /no corresponde a ninguna p[aá]gina|p[aá]gina no encontrada|page not found|no existe|ya no est[aá] disponible|error 404/i.test((document.body && document.body.innerText || "").slice(0, 3000)) &&
+        /no corresponde a ninguna p[aá]gina|n[aã]o corresponde a nenhuma p[aá]gina|p[aá]gina no encontrada|p[aá]gina n[aã]o encontrada|page not found|ya no est[aá] disponible|error 404/i.test((document.body && document.body.innerText || "").slice(0, 3000)) &&
         document.querySelectorAll(SEL.generic).length < 5) return [];
     if (!location.hostname.includes("facebook.com") && hasCaptcha(document)) {
       // a verificação é resolvida numa cópia da página por cima (se a página recarregasse, o robô perderia o fio);

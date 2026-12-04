@@ -186,7 +186,29 @@ def find_duplicate(ctx, item, c, thash, phone):
     return None, None
 
 
+def _fill_missing(opp_id, item):
+    """Anúncio já salvo sem telefone/link do anúncio: completa com o que veio agora (portais com 'Ver teléfono')."""
+    from .textutil import extract_phones
+    o = db.one("SELECT phone, url, text FROM opportunities WHERE id=?", (opp_id,))
+    if not o:
+        return False
+    upd = {}
+    ph = extract_phones(item.get("text") or "")
+    if ph and not o["phone"]:
+        upd["phone"] = ph[0]
+    new_url = item.get("url") or ""
+    if new_url and ("/inmueble/" in new_url or "/d?" in new_url or new_url.endswith("/d")) and "/inmueble/" not in (o["url"] or ""):
+        upd["url"] = new_url
+    if len(item.get("text") or "") > len(o["text"] or ""):
+        upd["text"] = item["text"]
+    if upd:
+        upd["updated_at"] = db.now_iso()
+        db.update("opportunities", opp_id, upd)
+    return bool(upd)
+
+
 def merge_into(opp_id, ctx, item, canon, reason):
+    _fill_missing(opp_id, item)
     db.insert("opportunity_sources", {
         "opportunity_id": opp_id, "source_id": ctx.source.get("id"), "platform": item.get("platform"),
         "platform_id": str(item.get("platform_id") or "") or None, "url": item.get("url"),
@@ -219,6 +241,8 @@ def process(ctx, item):
             db.update("opportunities", existing, {"text": text, "text_norm": normalize(full),
                                                   "text_hash": text_hash(full), "updated_at": db.now_iso()})
             _history(existing, "atualizada", "Texto alterado na fonte")
+            return "atualizada", existing
+        if _fill_missing(existing, item):
             return "atualizada", existing
         return "conhecida", existing
 
