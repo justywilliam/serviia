@@ -127,39 +127,55 @@
     return genericItems();
   }
 
+  async function waitMore(prevHeight, maxMs) {
+    // espera o Facebook carregar mais posts (a página cresce / o "carregando" some)
+    const t0 = Date.now();
+    while (Date.now() - t0 < maxMs) {
+      await sleep(700);
+      const loading = document.querySelector('[role="progressbar"], [aria-busy="true"]');
+      if (document.documentElement.scrollHeight > prevHeight + 200 && !loading) return true;
+    }
+    return document.documentElement.scrollHeight > prevHeight + 200;
+  }
+
   async function collect(opts = {}) {
-    // Rola o feed até passar da data-limite (opts.cutoff, ms) ou o grupo acabar. Lê post por post.
+    // Rola o grupo inteiro até passar da data-limite (opts.cutoff) ou o grupo acabar de verdade.
     configure(opts);
     const maxRounds = opts.max_rounds ?? opts.scroll_rounds ?? 8;
     const cutoff = opts.cutoff || 0;
     const [dmin, dmax] = opts.delay_seconds || [4, 9];
     const all = new Map();
-    let idle = 0, oldStreak = 0;
+    let dry = 0, oldStreak = 0;
     window.__serviiaStop = false;
     for (let i = 0; i <= maxRounds; i++) {
       expand(document);
-      await sleep(rnd(900, 1600));
+      await sleep(rnd(800, 1400));
       let added = 0;
-      const batch = extract();
-      for (const it of batch) {
+      for (const it of extract()) {
         const k = it.text.slice(0, 120);
         const prev = all.get(k);
         if (!prev) {
           added++;
-          // post fixado no topo pode ser velho: só conta como "passou do limite" se vierem vários seguidos
           if (cutoff && it._ts && it._ts < cutoff) oldStreak++; else if (it._ts) oldStreak = 0;
         }
         if (!prev || (!prev.platform_id && it.platform_id) || (!prev.published && it.published)) all.set(k, it);
       }
-      idle = added ? 0 : idle + 1;
-      if (window.__serviiaStop) break;       // Pausar/Parar: para aqui e entrega o que já leu
-      if (cutoff && oldStreak >= 3) break;   // já passou dos dias pedidos
-      if (idle >= 4) break;                  // fim do grupo
-      if (i < maxRounds) { window.scrollBy({top: window.innerHeight * rnd(0.8, 1.2), behavior: "smooth"}); await sleep(rnd(dmin, dmax) * 1000); }
+      if (window.__serviiaStop) break;          // Pausar/Parar: entrega o que já leu
+      if (cutoff && oldStreak >= 5) break;      // passou dos dias pedidos (5 posts velhos seguidos)
+      if (i >= maxRounds) break;
+      // desce uma tela; se não apareceu nada novo, vai ao FUNDO e espera o Facebook carregar mais
+      const h = document.documentElement.scrollHeight;
+      if (added) { dry = 0; window.scrollBy({top: window.innerHeight * rnd(0.85, 1.15), behavior: "smooth"}); await sleep(rnd(dmin, dmax) * 1000); }
+      else {
+        window.scrollTo({top: document.documentElement.scrollHeight, behavior: "smooth"});
+        const grew = await waitMore(h, 8000);
+        dry = grew ? 0 : dry + 1;
+        if (dry >= 4) break;                   // fundo de verdade: 4 esperas longas sem carregar nada
+        if (!grew) { window.scrollBy({top: -window.innerHeight * 0.6}); await sleep(900); window.scrollTo({top: document.documentElement.scrollHeight}); await sleep(rnd(dmin, dmax) * 1000); }
+      }
     }
     await sleep(1500);
     for (const it of extract()) { const k = it.text.slice(0, 120); const prev = all.get(k); if (prev && !prev.platform_id && it.platform_id) all.set(k, it); }
-    // manda só o que está dentro do período (o resto o servidor descartaria de qualquer jeito)
     return [...all.values()].filter(it => !cutoff || !it._ts || it._ts >= cutoff - 3600000);
   }
 

@@ -2,6 +2,7 @@ from app import db
 from app.classifier import _load_taxonomy
 from app.engine import ingest
 from app.home import classify_home
+from tests.conftest import src  # noqa: F401
 
 
 def C(t):
@@ -48,3 +49,13 @@ def test_home_pipeline_separate_from_services():
     assert st["new"] == 1
     o = db.one("SELECT * FROM opportunities")
     assert (o["module"], o["category_slug"], o["price"], o["phone"]) == ("home", "home-quarto", 380, "+34611222333")
+
+
+def test_rental_in_services_group_goes_to_home(src):
+    st = ingest([{"platform": "facebook", "url": "https://www.facebook.com/groups/9/user/1/", "author_name": "Rosa",
+                  "text": "Alquilo habitación en Carolinas para chica, 350€ al mes, 633444555", "published": "1 h"},
+                 {"platform": "facebook", "url": "https://www.facebook.com/groups/9/user/2/", "author_name": "Leo",
+                  "text": "Se busca limpiadora para piso en Alicante, 3 horas semanales", "published": "1 h"}], src)
+    assert st["new"] == 2 and st["to_home"] == 1
+    mods = {r["module"]: r["category_slug"] for r in db.query("SELECT module, category_slug FROM opportunities")}
+    assert mods == {"home": "home-quarto", "servicos": "limpeza"}

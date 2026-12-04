@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 from . import db
 from .connectors import REGISTRY, NeedsCredentials
+from . import classifier
 from .pipeline import Context, process
 
 
@@ -18,11 +19,26 @@ def _now():
 def ingest(items, source, phase=None, module=None):
     """Processa uma lista de publicações (de um conector ou da extensão). Retorna estatísticas."""
     ctx = Context(source=source, phase=phase, module=module)
+    # contexto do outro módulo: aluguel achado em grupo de serviços vai pro Home, e vice-versa
+    other = "home" if ctx.module == "servicos" else "servicos"
+    ctx_other = Context(source=dict(source or {}, module=other), phase=phase, module=other)
+    from .home import classify_home
     stats = {"fetched": len(items), "new": 0, "merged": 0, "updated": 0, "known": 0, "discarded": 0,
-             "new_ids": []}
+             "new_ids": [], "to_home": 0, "to_services": 0}
     for it in items:
         try:
-            res, ref = process(ctx, it)
+            target = ctx
+            h = classify_home(it.get("title"), it.get("text"), ctx.locs)
+            if h["intent"] == "aluga" and h["category_slug"]:
+                target = ctx if ctx.module == "home" else ctx_other
+            elif ctx.module == "home":
+                c = classifier.classify(it.get("title"), it.get("text"), ctx.cats, ctx.locs)
+                acc = ctx.s.get("accepted_intents", ["procura_profissional", "pedido_orcamento"])
+                if c["category_slug"] and c["intent"] in acc:
+                    target = ctx_other
+            if target is not ctx:
+                stats["to_home" if target.module == "home" else "to_services"] += 1
+            res, ref = process(target, it)
         except Exception as e:
             db.log("error", "pipeline", f"Erro ao processar item de {source.get('name')}", f"{e!r} {it.get('url')}")
             stats["discarded"] += 1
