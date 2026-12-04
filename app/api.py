@@ -803,6 +803,21 @@ async def ext_events(request):
 
 
 @need_admin
+async def reset_data(request):
+    """Apaga os dados de pesquisa (Serviços e Home) e zera a memória de leitura. Mantém configurações, grupos,
+    fontes, cidades, usuários, chaves e o aprendizado (👎/👍)."""
+    for t in ("opportunity_sources", "opportunity_history", "opportunities", "discards", "search_runs",
+              "extension_events", "source_candidates"):
+        db.execute(f"DELETE FROM {t}")
+    db.execute("UPDATE fb_groups SET last_read_at=NULL, last_read_count=NULL, deep_reads=0")
+    db.execute("UPDATE sources SET last_run_at=NULL, last_success_at=NULL, last_error=NULL, consecutive_failures=0, items_total=0")
+    for k, v in (("ext_pending", []), ("ext_group_cursor", 0), ("ext_page_cursor", 0), ("phase", "carga_inicial")):
+        db.set_setting(k, v)
+    db.log("info", "sistema", f"Dados de pesquisa apagados por {request.state.user['username']}")
+    return J({"ok": True})
+
+
+@need_admin
 async def system_update(request):
     """Baixa a versão mais nova do GitHub e reinicia o serviço (o systemd sobe de novo)."""
     import os
@@ -827,6 +842,7 @@ async def health(request):
 routes = [
     Route("/health", health),
     Route("/api/system/update", system_update, methods=["POST"]),
+    Route("/api/system/reset_data", reset_data, methods=["POST"]),
     Route("/api/login", login, methods=["POST"]),
     Route("/api/setup", setup_status),
     Route("/api/setup", setup, methods=["POST"]),

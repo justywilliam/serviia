@@ -464,6 +464,8 @@ VIEWS.settings = async () => {
     <button class="btn primary" id="saveSet">Salvar</button></div>
   <div class="card" style="margin-bottom:14px"><h2>Atualização do sistema</h2><p class="muted">Baixa a versão mais nova do GitHub e reinicia o SERVIIA (leva ~30 segundos).</p>
     <button class="btn primary" id="sysUpd">Atualizar sistema</button> <span id="updOut" class="muted"></span></div>
+  <div class="card" style="margin-bottom:14px"><h2>Limpar dados de pesquisa</h2><p class="muted">Apaga oportunidades, descartes e histórico (Serviços e Home) e zera a memória de leitura dos grupos. Mantém configurações, grupos, fontes, cidades, usuários, chaves e o aprendizado (👎/👍).</p>
+    <button class="btn danger" id="sysReset">Limpar dados de pesquisa</button></div>
   <div class="card"><form class="form" id="setForm">${keys.map(k => {
     const v = s[k]; const lab = esc(SETTING_LABELS[k]);
     if (typeof v === "boolean") return `<label>${lab}<select name="${k}" data-t="bool"><option value="1" ${v ? "selected" : ""}>Sim</option><option value="0" ${!v ? "selected" : ""}>Não</option></select></label>`;
@@ -480,6 +482,10 @@ VIEWS.settings = async () => {
       $("#updOut").textContent = r.restarting ? "Atualizado! Reiniciando… a página recarrega em 30 s." : (r.ok ? "Já está na versão mais nova." : "Erro: " + r.log);
       if (r.restarting) setTimeout(() => location.reload(), 30000);
     } catch (e) { $("#updOut").textContent = "Erro: " + e.message; }
+  };
+  $("#sysReset").onclick = async () => {
+    if (!confirm("Apagar TODOS os dados de pesquisa (Serviços e Home)? Isso não pode ser desfeito.")) return;
+    await api("/system/reset_data", {method: "POST"}); toast("Dados de pesquisa apagados"); refreshBadge();
   };
   $("#saveSet").onclick = async () => {
     const out = {};
