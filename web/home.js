@@ -32,12 +32,19 @@ async function engine() {
     $("#eng").textContent = only ? `Buscando só aluguéis · ${st}${m.pending ? " · " + m.pending + " tarefas na fila" : ""}` : `Modo completo (Serviços + Home) · ${st}`;
     $("#onlyHome").classList.toggle("hidden", only && m.state === "rodando");
     $("#backAll").classList.toggle("hidden", !only);
+    $("#engStart").classList.toggle("hidden", m.state === "rodando");
+    $("#engPause").classList.toggle("hidden", m.state !== "rodando");
+    $("#engStop").classList.toggle("hidden", m.state === "parado");
   } catch {}
 }
 $("#onlyHome").onclick = async () => {
   await api("/home/only", {method: "POST", body: {on: true}});
   toast("Pronto: o robô começa em até 1 minuto, só aluguéis (última semana)"); engine();
 };
+async function ctl(act, msg) { await api("/engine/" + act, {method: "POST", body: {}}); toast(msg); engine(); }
+$("#engStart").onclick = () => ctl("start", "Robô continuando");
+$("#engPause").onclick = () => ctl("pause", "Robô pausado (guarda a posição)");
+$("#engStop").onclick = () => { if (confirm("Parar o robô? Ele entrega o que já leu e descarta o resto da rodada.")) ctl("stop", "Robô parado"); };
 $("#clearNoPhone").onclick = async () => {
   if (!confirm("Apagar TODOS os anúncios do Home que estão sem telefone? Não dá para desfazer (o robô pode achá-los de novo, agora com o número).")) return;
   const r = await api("/home/clear_nophone", {method: "POST", body: {}});
