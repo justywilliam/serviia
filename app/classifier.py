@@ -47,13 +47,17 @@ P_SALE = (r"\b(vendo|se vende|vende|a la venta|en venta|precio|oferta|ocasion|se
           r"envio disponible|envio gratis|negociable|no negociable|kms|cv|modelo|marca|garantia|estrenar|"
           r"retroexcavadora|excavadora|maquina|maquinaria|motor|cilindro|toneladas|remolque)\b")
 P_PRICE = r"\d[\d.,]*\s?(€|eur\b|euros\b)"
+# quem CONTRATA (vaga / pedido): ganha de "con experiencia", "responsable", etc.
+P_EMPLOYER = (r"\b(se busca|se buscan|se necesita|se necesitan|buscamos|necesitamos|precisamos|se requiere|se solicita|"
+              r"se precisa|estamos buscando|ofrecemos (contrato|sueldo|salario|alta)|interesad[oa]s (enviar|mandar|llamar|escribir)|"
+              r"enviar curriculum|mandar cv|enviar cv|incorporacion inmediata|we are looking for|we need|hiring)\b")
 P_QUOTE = r"\b(presupuesto|presupuestos|orcamento|orcamentos|quote|quotes|cuanto cobra|cuanto costaria|cuanto me cobrarian|quanto custa|quanto cobra|how much)\b"
 P_OFFER = [
     (r"\b(me ofrezco|ofrezco|se ofrece|nos ofrecemos|ofrecemos|disponible para|disponibilidad para|"
      r"ofereco|me ofereco|estou disponivel|faco (faxina|limpeza|servic)|realizo|realizamos|hago (limpiezas|trabajos|reformas)|"
      r"i offer|we offer|available for|i am a|i'm a|soy (limpiadora|cuidadora|niñera|pintor|electricista|fontanero|jardinero)|"
      r"alquilo|se alquila|alquila mi|alugo|aluga-se|for rent|rento mi|cedo mi cuenta|ofrezco cuenta|"
-     r"tengo experiencia|con experiencia en|anos de experiencia|años de experiencia|years of experience|busco trabajo|busco empleo|procuro trabalho|looking for work|looking for a job)\b", 3),
+     r"tengo experiencia|tengo mucha experiencia|cuento con experiencia|busco trabajo|busco empleo|procuro trabalho|looking for work|looking for a job)\b", 3),
 ]
 P_BUSINESS = r"\b(empresa de|somos una empresa|somos especialistas|presupuesto sin compromiso|sin compromiso|llamenos|llamanos|contactenos|visite|visita nuestra web|www\.|\.com\b|profesionales cualificados|garantia|financiacion|whatsapp \d|tlf|telefono de contacto)\b"
 P_ADS = r"\b(oferta|descuento|promocion|promo|\d+ ?% ?(dto|off|descuento)|sorteo|gana|gratis|click|haz clic|link in bio)\b"
@@ -151,6 +155,8 @@ def detect_intent(norm, raw_text=""):
         return "publicidade", 0.85
     if re.search(P_JOBSEEKER, norm):
         return ("empresa_anuncia" if business else "oferece_servico"), 0.9
+    if re.search(P_EMPLOYER, norm):
+        return "procura_profissional", 0.85
     if re.search(P_ADDRESS, norm) and not re.search(r"\b(se busca|se necesita|necesito|busco a|buscamos)\b", norm):
         return ("empresa_anuncia" if business else "oferece_servico"), 0.8
     first_person = re.search(r"\b(cobro|mi precio|mis precios|mi tarifa|mis servicios|precio por hora|economico|economica|"

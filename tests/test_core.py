@@ -231,3 +231,14 @@ def test_reread_is_silent_and_group_modes(src):
     assert t[0]["deep"] is False and t[0]["max_rounds"] == 40
     g[0]["deep_reads"] = 1
     assert _ext_tasks({}, [], g, {"last_success_at": None})[0]["deep"] is True
+
+
+def test_employer_beats_experience_words():
+    for t in ["SE BUSCA CUIDADORA INTERNA EN ALICANTE CAPITAL Buscamos una persona responsable, cariñosa y con experiencia en el cuidado de personas mayores para atender a una señora",
+              "Se necesita camarero con experiencia para fines de semana en Elche",
+              "Buscamos limpiadora con años de experiencia, interesadas enviar mensaje",
+              "Necesitamos albañil con experiencia para obra en San Vicente"]:
+        assert classify_rules("", t)["intent"] == "procura_profissional", t
+    for t in ["Hola, mi nombre es Maruja, tengo 53 años y cuento con experiencia en limpieza, busco trabajo",
+              "Soy cuidadora con experiencia, busco empleo interna en Alicante"]:
+        assert classify_rules("", t)["intent"] in ("oferece_servico", "empresa_anuncia"), t

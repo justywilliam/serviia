@@ -328,7 +328,13 @@ async def reclassify(request):
             elif c["category_slug"] != o["category_slug"] or c["intent"] != o["intent"]:
                 db.update("opportunities", o["id"], {"category_slug": c["category_slug"], "intent": c["intent"],
                                                      "subcategory_slug": c["subcategory_slug"], "updated_at": db.now_iso()})
-        db.log("info", "painel", f"Reclassificação: {moved} movidas para descartes")
+        # descartes "por classificação" dos últimos dias saem da lista de já-vistos: na próxima leitura
+        # o robô reavalia esses posts com as regras novas (os que forem bons entram)
+        cut = start_of_day_utc(int(db.get_setting("initial_days", 3)) - 1).isoformat()
+        freed = db.execute("DELETE FROM discards WHERE at>=? AND reason IN ('oferece_servico','empresa_anuncia','publicidade',"
+                           "'conversa','indefinido','baixa_confianca','fora_das_categorias','contratacao_realizada',"
+                           "'procura_casa','venda','temporada','por_noite','fora_da_area')", (cut,))
+        db.log("info", "painel", f"Reclassificação: {moved} movidas para descartes; {freed} descartes liberados para reavaliação")
         return moved
     return J({"moved": await run_in_threadpool(run)})
 
