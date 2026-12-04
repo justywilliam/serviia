@@ -265,9 +265,11 @@
     window.scrollTo(0, 0);
     window.__serviiaStop = false;
     if (!location.hostname.includes("facebook.com") && hasCaptcha(document)) {
-      await waitHuman(document, null);
-      if (hasCaptcha(document)) return [];
-      await sleep(3000);
+      // a verificação é resolvida numa cópia da página por cima (se a página recarregasse, o robô perderia o fio);
+      // liberado o acesso, esta lista é relida na próxima rodada e os anúncios seguintes já abrem normal
+      const f = await loadFrame(location.href, 30000);
+      if (f) { await waitHuman(f.contentDocument, f); f.remove(); }
+      return [];
     }
     for (let i = 0; i <= maxRounds; i++) {
       expand(document);
