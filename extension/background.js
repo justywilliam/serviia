@@ -39,12 +39,12 @@ function groupUrl(u) {
 }
 
 async function collectGroup(g, conf) {
-  const tab = await chrome.tabs.create({url: groupUrl(g.url), active: false});
+  const tab = await chrome.tabs.create({url: g.open_url || groupUrl(g.url), active: false});
   try {
     await waitLoad(tab.id);
     await sleep(rnd(3000, 6000));
-    const rounds = conf.phase === "carga_inicial" ? Math.round(conf.scroll_rounds * 2) : conf.scroll_rounds;
-    const items = await runInTab(tab.id, (o) => window.__serviia.collect(o), [{scroll_rounds: rounds, delay_seconds: conf.delay_seconds}]) || [];
+    const rounds = g.scroll_rounds ?? conf.scroll_rounds;
+    const items = await runInTab(tab.id, (o) => window.__serviia.collect(o), [{scroll_rounds: rounds, delay_seconds: conf.delay_seconds, selectors: conf.selectors}]) || [];
     items.forEach(i => { i.group_name = i.group_name || g.name; if (g.region && !i.location_hint) i.location_hint = null; });
     if (!items.length) { await report("warn", `Nenhum post lido em ${g.name}`, g.url); return {fetched: 0}; }
     return await call("/ext/ingest", {method: "POST", body: {platform: "facebook", items, page: g.name}});
@@ -53,11 +53,11 @@ async function collectGroup(g, conf) {
   }
 }
 
-async function collectPage(url, conf) {
+async function collectPage(url, conf, t = {}) {
   const tab = await chrome.tabs.create({url, active: false});
   try {
     await waitLoad(tab.id); await sleep(rnd(3000, 6000));
-    const items = await runInTab(tab.id, (o) => window.__serviia.collect(o), [{scroll_rounds: 3, delay_seconds: conf.delay_seconds}]) || [];
+    const items = await runInTab(tab.id, (o) => window.__serviia.collect(o), [{scroll_rounds: t.scroll_rounds ?? 3, delay_seconds: conf.delay_seconds, selectors: conf.selectors}]) || [];
     if (!items.length) return {fetched: 0};
     const platform = new URL(url).hostname.replace(/^(www|es)\./, "");
     return await call("/ext/ingest", {method: "POST", body: {platform, items, page: url}});
@@ -70,29 +70,18 @@ async function cycle(force = false) {
   await save({running: true});
   const summary = {at: new Date().toISOString(), groups: 0, new: 0, merged: 0, fetched: 0, errors: []};
   try {
-    const conf = await call("/ext/config");
+    const conf = await call("/ext/config?cycle=1");
     if (conf.collect_active || force) {
-      // 1º os sites rápidos (cada página é enviada ao painel assim que termina)
-      for (const url of conf.pages || []) {
+      // O servidor decide o que ler, em que ordem e quanto por rodada (lista "tasks").
+      // Cada tarefa é enviada ao painel assim que termina.
+      for (const t of conf.tasks || []) {
         try {
-          const r = await collectPage(url, conf);
+          const r = t.type === "page" ? await collectPage(t.url, conf, t) : await collectGroup(t, conf);
+          if (t.type !== "page") summary.groups++;
           summary.fetched += r.fetched || 0; summary.new += r.new || 0; summary.merged += r.merged || 0;
-        } catch (e) { summary.errors.push(`${url}: ${e.message}`); await report("error", "Falha ao ler página", url + " " + e.message); }
+        } catch (e) { summary.errors.push(`${t.name || t.url}: ${e.message}`); await report("error", `Falha em ${t.name || t.url}`, e.message); }
         await sleep(rnd(conf.delay_seconds[0], conf.delay_seconds[1]) * 1000);
       }
-      // 2º os grupos: Alicante capital primeiro, depois a região (cada grupo enviado na hora)
-      const groups = conf.groups || [];
-      let cursor = st.cursor || 0;
-      const n = Math.min(conf.groups_per_cycle || 10, groups.length);
-      for (let i = 0; i < n; i++) {
-        const g = groups[(cursor + i) % groups.length];
-        try {
-          const r = await collectGroup(g, conf);
-          summary.groups++; summary.new += r.new || 0; summary.merged += r.merged || 0; summary.fetched += r.fetched || 0;
-        } catch (e) { summary.errors.push(`${g.name}: ${e.message}`); await report("error", `Falha ao ler ${g.name}`, e.message); }
-        await sleep(rnd(conf.delay_seconds[0], conf.delay_seconds[1]) * 1000);
-      }
-      await save({cursor: groups.length ? (cursor + n) % groups.length : 0});
     }
     await prepareActions();
   } catch (e) {

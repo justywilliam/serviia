@@ -501,6 +501,27 @@ def _ext_source(platform):
     return s
 
 
+def _ext_tasks(s, pages, groups, fb, advance=False):
+    """Lista de tarefas da próxima rodada: 1º sites rápidos, 2º grupos (Alicante antes da região), em rodízio."""
+    tasks = [{"type": "page", "url": u, "name": u, "scroll_rounds": 3} for u in pages]
+    if groups:
+        n = min(int(s.get("extension_groups_per_cycle", 8)), len(groups))
+        cur = int(s.get("ext_group_cursor") or 0) % len(groups)
+        chosen = [groups[(cur + i) % len(groups)] for i in range(n)]
+        if advance:  # só avança o rodízio quando é uma rodada de verdade
+            db.set_setting("ext_group_cursor", (cur + n) % len(groups))
+        rounds = int(s.get("extension_scroll_rounds", 5))
+        if not fb["last_success_at"]:
+            rounds *= 2  # primeira carga: rola mais para pegar hoje, ontem e anteontem
+        for g in chosen:
+            url = g["url"] or ""
+            if "facebook.com/groups/" in url:
+                url = url.split("?")[0] + "?sorting_setting=CHRONOLOGICAL"
+            tasks.append({"type": "group", "id": g["id"], "name": g["name"], "url": g["url"], "open_url": url,
+                          "region": g["region"], "scroll_rounds": rounds})
+    return tasks
+
+
 @need_key
 async def ext_config(request):
     s = db.all_settings()
@@ -518,7 +539,8 @@ async def ext_config(request):
               "cycle_minutes": s.get("extension_cycle_minutes", 20),
               "collect_active": bool(fb["active"]) and s.get("engine_state") == "rodando",
               "engine_state": s.get("engine_state"), "groups": groups,
-              "last_success_at": fb["last_success_at"], "pages": pages})
+              "last_success_at": fb["last_success_at"], "pages": pages,
+              "tasks": _ext_tasks(s, pages, groups, fb, request.query_params.get("cycle") == "1"), "selectors": s.get("extension_selectors") or {}})
 
 
 @need_key

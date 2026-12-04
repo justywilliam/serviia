@@ -4,7 +4,15 @@
   if (window.__serviia) return;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const rnd = (a, b) => a + Math.random() * (b - a);
-  const SEE_MORE = /^(ver m[aá]s|see more|ver mais|mostrar m[aá]s)$/i;
+  let SEE_MORE = /^(ver m[aá]s|see more|ver mais|mostrar m[aá]s)$/i;
+  let SEL = {article: '[role="article"]', message: '[data-ad-preview="message"], [data-ad-comet-preview="message"]',
+             author: "h2 a, h3 a, h4 a, strong a", generic: "article, [class*='ad-card'], [class*='AdCard'], li[class*='item'], div[class*='card']"};
+  function configure(o) {
+    if (o && o.selectors) {
+      SEL = Object.assign({}, SEL, o.selectors);
+      if (o.selectors.see_more) SEE_MORE = new RegExp(o.selectors.see_more, "i");
+    }
+  }
   const TIME_RE = /^(\d+\s?(min|m|h|hr|hrs|d|sem|w|s)\.?|ahora|just now|agora|ayer.*|ontem.*|yesterday.*|hoy.*|hoje.*|\d{1,2}\s(de\s)?[a-zç]{3,10}\.?(\s(de\s)?\d{4})?(\sa\s(las\s)?\d{1,2}:\d{2})?)$/i;
 
   function expand(root) {
@@ -30,13 +38,13 @@
     let pid = null;
     const m = perma && perma.href.match(/(?:posts|permalink)\/(\d+)|story_fbid=(\d+)/);
     if (m) pid = m[1] || m[2];
-    const msgEl = article.querySelector('[data-ad-preview="message"], [data-ad-comet-preview="message"]');
+    const msgEl = article.querySelector(SEL.message);
     let text = msgEl ? msgEl.innerText : "";
     if (!text) {
       const blocks = [...article.querySelectorAll('div[dir="auto"]')].map(d => d.innerText.trim()).filter(t => t.length > 25);
       text = blocks.sort((a, b) => b.length - a.length)[0] || "";
     }
-    const authorA = article.querySelector("h2 a, h3 a, h4 a, strong a");
+    const authorA = article.querySelector(SEL.author);
     const published = timeA ? (timeA.getAttribute("aria-label") || timeA.innerText || "").trim() : null;
     text = (text || "").replace(/\s*(…\s*)?(ver m[aá]s|see more|ver mais)\s*$/i, "").trim();
     if (!text || text.length < 15) return null;
@@ -53,7 +61,7 @@
 
   function genericItems() {
     // Outros sites: blocos de anúncio (article, li, cards) com texto suficiente
-    const nodes = [...document.querySelectorAll("article, [class*='ad-card'], [class*='AdCard'], li[class*='item'], div[class*='card']")];
+    const nodes = [...document.querySelectorAll(SEL.generic)];
     const seen = new Set(); const out = [];
     for (const n of nodes) {
       const t = (n.innerText || "").trim();
@@ -70,7 +78,7 @@
 
   function extract() {
     if (location.hostname.includes("facebook.com")) {
-      const arts = [...document.querySelectorAll('[role="article"]')];
+      const arts = [...document.querySelectorAll(SEL.article)];
       const items = arts.map(fbPost).filter(Boolean);
       const uniq = new Map(); items.forEach(i => uniq.set(i.platform_id || i.text.slice(0, 120), i));
       return [...uniq.values()];
@@ -79,6 +87,7 @@
   }
 
   async function collect(opts = {}) {
+    configure(opts);
     const rounds = opts.scroll_rounds ?? 8;
     const [dmin, dmax] = opts.delay_seconds || [4, 9];
     const all = new Map();

@@ -152,3 +152,19 @@ def test_renda_extra_accepts_offers(src):
     cats = {r["category_slug"] for r in db.query("SELECT category_slug FROM opportunities")}
     assert cats == {"renda-extra", "criancas"}
     assert db.scalar("SELECT COUNT(*) AS n FROM opportunities WHERE phone IS NOT NULL") == 2
+
+
+def test_extension_tasks_order_and_rotation():
+    from app.api import _ext_tasks
+    fb = {"last_success_at": "2026-01-01T00:00:00+00:00"}
+    groups = [{"id": i, "name": f"g{i}", "url": f"https://www.facebook.com/groups/{i}/", "region": r}
+              for i, r in [(1, "Elche"), (2, "Alicante"), (3, "Santa Pola"), (4, "Alicante")]]
+    groups.sort(key=lambda g: (0 if g["region"] == "Alicante" else 1, g["id"]))
+    s = {"extension_groups_per_cycle": 3, "extension_scroll_rounds": 5}
+    t = _ext_tasks(s, ["https://milanuncios/x"], groups, fb, advance=True)
+    assert [x["type"] for x in t] == ["page", "group", "group", "group"]
+    assert [x["region"] for x in t[1:]] == ["Alicante", "Alicante", "Elche"]
+    assert "sorting_setting=CHRONOLOGICAL" in t[1]["open_url"]
+    s["ext_group_cursor"] = db.get_setting("ext_group_cursor")
+    t2 = _ext_tasks(s, [], groups, fb)
+    assert t2[0]["name"] == "g3"
