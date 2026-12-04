@@ -145,6 +145,16 @@ def test_each_source_has_own_initial_load(src):
     assert st["new"] == 0
 
 
+def test_professional_ads_are_not_clients():
+    for t in ["¿Buscas a alguien que se ocupe de la limpieza? 12 € la hora en Alicante",
+              "SOY CUIDADORA en Torrevieja. ¡BUSCO TRABAJO! ¿Necesitas a alguien para tu madre?",
+              "Chica responsable busco trabajo de limpieza por horas en Elche"]:
+        assert classify_rules("", t)["intent"] in ("oferece_servico", "empresa_anuncia"), t
+    for t in ["SE BUSCA LIMPIADORA en Montebello, persona responsable", "Se necesita cuidador por turnos en Alicante",
+              "Necesito canguro para el sábado en Elche, ¿alguien?"]:
+        assert classify_rules("", t)["intent"] in ("procura_profissional", "pedido_orcamento"), t
+
+
 def test_only_people_needing_a_service(src):
     st = ingest([item("Necesito niñera para mis dos hijos por las tardes en San Vicente, tel 699 111 222", "https://x/n"),
                  item("Se me ha roto el grifo de la cocina, alguien que me lo arregle en Elche?", "https://x/f", author="Luis"),

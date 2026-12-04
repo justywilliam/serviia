@@ -32,6 +32,16 @@ P_SEEK = [  # procura (peso)
     (r"\b(urgente|urge|para mañana|para manana|lo antes posible|asap|esta semana|hoy mismo|pra amanha|para amanha)\b", 1),
     (r"\b(interesad[oa]s? (mandar|enviar) (mp|privado)|mandar privado|por privado|manda mensagem|dm me|me escriban)\b", 0.8),
 ]
+# profissional procurando trabalho / se anunciando — nunca é cliente
+P_JOBSEEKER = (r"\b(busco trabajo|busco empleo|estoy buscando trabajo|buscando trabajo|busco trabajo de|me ofrezco|"
+               r"ofrezco mis servicios|ofrezco servicio|soy (una )?(chica|senora|mujer|persona|limpiadora|cuidadora|ninera|canguro|"
+               r"pintor|electricista|fontanero|albanil|jardinero|manitas|interna|externa)|tengo experiencia como|"
+               r"procuro trabalho|procuro emprego|estou procurando trabalho|me ofereco|sou (diarista|baba|cuidadora|faxineira)|"
+               r"looking for work|looking for a job|i am a cleaner|i am a nanny)\b")
+# fala com o leitor ("¿Buscas a alguien...? ¿Necesitas...?") = anúncio de profissional
+P_ADDRESS = (r"\b(buscas|necesitas|precisas|necesita usted|busca usted|buscan|necesitan|voce precisa|precisa de alguem|"
+             r"do you need|are you looking for)\b")
+P_RATE = r"\d+ ?(€|eur|euros)? ?(/|la|por|a la|p) ?(h|hora|horas)\b|\b\d+ ?€\b"
 P_QUOTE = r"\b(presupuesto|presupuestos|orcamento|orcamentos|quote|quotes|cuanto cobra|cuanto costaria|cuanto me cobrarian|quanto custa|quanto cobra|how much)\b"
 P_OFFER = [
     (r"\b(me ofrezco|ofrezco|se ofrece|nos ofrecemos|ofrecemos|disponible para|disponibilidad para|"
@@ -132,6 +142,12 @@ def detect_intent(norm, raw_text=""):
     quote = re.search(P_QUOTE, norm) is not None
     if done:
         return "contratacao_realizada", 0.75
+    if re.search(P_JOBSEEKER, norm):
+        return ("empresa_anuncia" if business else "oferece_servico"), 0.9
+    if re.search(P_ADDRESS, norm) and not re.search(r"\b(se busca|se necesita|necesito|busco a|buscamos)\b", norm):
+        return ("empresa_anuncia" if business else "oferece_servico"), 0.8
+    if re.search(P_RATE, raw_text.lower()) and seek < 3:
+        return "oferece_servico", 0.6
     if offer >= 3 and offer >= seek:
         return ("empresa_anuncia" if business else "oferece_servico"), min(0.95, 0.55 + offer * 0.1)
     if business and seek < 2:

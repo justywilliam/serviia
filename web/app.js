@@ -176,7 +176,7 @@ VIEWS.opps = async () => {
   const parents = CATS.filter(c => !c.parent_slug);
   view.innerHTML = `
   <div class="head"><div><h1>Oportunidades</h1><p class="muted">Pessoas procurando contratar serviços. Clique para ver o texto completo, links e histórico.</p></div>
-    <div class="row"><button class="btn" id="seenAll">Marcar todas como vistas</button><a class="btn" id="csv">Exportar CSV</a></div></div>
+    <div class="row"><button class="btn" id="reclass">Reclassificar</button><button class="btn" id="seenAll">Marcar todas como vistas</button><a class="btn" id="csv">Exportar CSV</a></div></div>
   <div class="filters">
     <input id="fq" placeholder="Buscar no texto, título ou autor…" value="${esc(OPPF.q || "")}">
     <select id="fcategory"><option value="">Categoria</option>${parents.map(c => `<option value="${c.slug}">${esc(c.name)}</option>`).join("")}</select>
@@ -195,6 +195,7 @@ VIEWS.opps = async () => {
     unseen: $("#funseen").checked ? "1" : "", min_score: $("#fmin_score").value}; loadOpps(); };
   $$(".filters select, #funseen, #fmin_score").forEach(el => el.onchange = upd);
   let deb; $("#fq").oninput = () => { clearTimeout(deb); deb = setTimeout(upd, 350); };
+  $("#reclass").onclick = async () => { const r = await api("/opportunities/reclassify", {method: "POST"}); toast(`${r.moved} movidas para Descartes`); loadOpps(); refreshBadge(); };
   $("#seenAll").onclick = async () => { await api("/opportunities/seen", {method: "POST"}); loadOpps(); refreshBadge(); };
   $("#csv").onclick = () => location.href = "/api/opportunities.csv?" + new URLSearchParams(clean(OPPF));
   loadOpps();

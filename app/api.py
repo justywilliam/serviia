@@ -252,6 +252,32 @@ async def opportunity(request):
 
 
 @need_user
+async def reclassify(request):
+    """Reaplica a classificação atual às oportunidades já gravadas; o que não é cliente vai para Descartes."""
+    def run():
+        from .classifier import classify
+        acc = db.get_setting("accepted_intents", ["procura_profissional", "pedido_orcamento"])
+        per = db.get_setting("category_intents", {}) or {}
+        moved = 0
+        for o in db.query("SELECT * FROM opportunities"):
+            c = classify(o["title"], o["text"])
+            ok = c["category_slug"] and c["intent"] in (per.get(c["category_slug"]) or acc)
+            if not ok:
+                db.insert("discards", {"source_id": o["source_id"], "platform": o["platform"], "url": o["url"],
+                                       "title": o["title"], "excerpt": (o["text"] or "")[:600],
+                                       "reason": c["intent"] if c["category_slug"] else "fora_das_categorias",
+                                       "detail": "reclassificação", "at": db.now_iso()})
+                delete_opportunity(o["id"])
+                moved += 1
+            elif c["category_slug"] != o["category_slug"] or c["intent"] != o["intent"]:
+                db.update("opportunities", o["id"], {"category_slug": c["category_slug"], "intent": c["intent"],
+                                                     "subcategory_slug": c["subcategory_slug"], "updated_at": db.now_iso()})
+        db.log("info", "painel", f"Reclassificação: {moved} movidas para descartes")
+        return moved
+    return J({"moved": await run_in_threadpool(run)})
+
+
+@need_user
 async def mark_all_seen(request):
     db.execute("UPDATE opportunities SET seen=1 WHERE seen=0")
     return J({"ok": True})
@@ -641,6 +667,7 @@ routes = [
     Route("/api/opportunities", opportunities),
     Route("/api/opportunities.csv", opportunities_csv),
     Route("/api/opportunities/seen", mark_all_seen, methods=["POST"]),
+    Route("/api/opportunities/reclassify", reclassify, methods=["POST"]),
     Route("/api/opportunities/{id:int}", opportunity, methods=["GET", "PATCH", "DELETE"]),
     Route("/api/connectors", connectors),
     Route("/api/sources/{id:int}/run", source_run, methods=["POST"]),
