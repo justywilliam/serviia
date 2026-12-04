@@ -37,6 +37,7 @@ P_OFFER = [
     (r"\b(me ofrezco|ofrezco|se ofrece|nos ofrecemos|ofrecemos|disponible para|disponibilidad para|"
      r"ofereco|me ofereco|estou disponivel|faco (faxina|limpeza|servic)|realizo|realizamos|hago (limpiezas|trabajos|reformas)|"
      r"i offer|we offer|available for|i am a|i'm a|soy (limpiadora|cuidadora|niñera|pintor|electricista|fontanero|jardinero)|"
+     r"alquilo|se alquila|alquila mi|alugo|aluga-se|for rent|rento mi|cedo mi cuenta|ofrezco cuenta|"
      r"tengo experiencia|con experiencia en|anos de experiencia|años de experiencia|years of experience|busco trabajo|busco empleo|procuro trabalho|looking for work|looking for a job)\b", 3),
 ]
 P_BUSINESS = r"\b(empresa de|somos una empresa|somos especialistas|presupuesto sin compromiso|sin compromiso|llamenos|llamanos|contactenos|visite|visita nuestra web|www\.|\.com\b|profesionales cualificados|garantia|financiacion|whatsapp \d|tlf|telefono de contacto)\b"
