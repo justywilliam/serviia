@@ -95,6 +95,17 @@
     };
   }
 
+  // Link do ANÚNCIO (nunca da agência, da foto ou da lista) em cada portal
+  const AD_LINK = [
+    /idealista\.com\/inmueble\/\d+/, /fotocasa\.es\/es\/alquiler\/.+\/\d+\/d/, /milanuncios\.com\/[^?#]+-\d+\.htm/,
+    /wallapop\.com\/item\//, /habitaclia\.com\/[^?#]*-i\d+/, /pisos\.com\/alquilar\/[^?#]+\d/,
+    /enalquiler\.com\/[^?#]*\d{4,}/, /spotahome\.com\/[^?#]*\/\d{4,}/, /rentyournest\.com\/[^?#]*(propiedad|property|anuncio)/];
+  function adLink(n) {
+    const hrefs = [...n.querySelectorAll("a[href]")].map(a => a.href.split("#")[0]);
+    if (n.matches && n.matches("a[href]")) hrefs.unshift(n.href.split("#")[0]);
+    return hrefs.find(h => AD_LINK.some(r => r.test(h))) || null;
+  }
+
   function genericItems() {
     // Outros sites: blocos de anúncio (article, li, cards) com texto suficiente
     const nodes = [...document.querySelectorAll(SEL.generic)];
@@ -104,12 +115,93 @@
       if (t.length < 30 || t.length > 3000 || seen.has(t)) continue;
       seen.add(t);
       const a = n.querySelector("a[href]");
+      const ad = adLink(n);
       const time = n.querySelector("time");
-      out.push({platform: location.hostname.replace(/^www\./, ""), url: a ? a.href : location.href,
+      out.push({platform: location.hostname.replace(/^www\./, ""), url: ad || (a ? a.href : location.href), _ad: !!ad,
         title: (n.querySelector("h1,h2,h3") || {}).innerText || "", text: t,
         published: time ? (time.getAttribute("datetime") || time.innerText) : null, group_name: document.title});
     }
-    return out;
+    // o mesmo anúncio aparece em vários blocos (card, li, article): fica o bloco com mais texto
+    const byAd = new Map(); const rest = [];
+    for (const it of out) {
+      if (!it._ad) { rest.push(it); continue; }
+      const p = byAd.get(it.url);
+      if (!p || it.text.length > p.text.length) byAd.set(it.url, it);
+    }
+    return byAd.size ? [...byAd.values()] : rest;
+  }
+
+  // ---------- Detalhe do anúncio: abre a página, clica em "Ver teléfono" e pega o número ----------
+  const PHONE_BTN = /(ver|mostrar|muestra|consultar)\s*(el\s*)?(tel[eé]fono|n[uú]mero|tel\.?)|^llamar$|^tel[eé]fono$|ver m[oó]vil/i;
+  const PHONE_RE = /(?:\+|00)?\s?34[\s.-]?[6789](?:[\s.-]?\d){8}|\b[6789]\d{2}(?:[\s.-]?\d{2,3}){2,3}\b/g;
+  function phonesIn(doc) {
+    const out = [];
+    doc.querySelectorAll('a[href^="tel:"]').forEach(a => out.push(decodeURIComponent(a.getAttribute("href").slice(4))));
+    doc.querySelectorAll('[class*="phone" i], [class*="telefono" i], [class*="Phone"], [data-testid*="phone" i]')
+      .forEach(e => (e.innerText || "").match(PHONE_RE)?.forEach(x => out.push(x)));
+    return [...new Set(out.map(x => x.replace(/[^\d+]/g, "")).filter(x => x.replace(/\D/g, "").length >= 9))];
+  }
+  function detailText(doc) {
+    const sel = ['.comment p', '.adCommentsLanguage', '[class*="description" i]', '[class*="Description"]', '[class*="comment" i]', 'article', 'main'];
+    for (const q of sel) {
+      const t = [...doc.querySelectorAll(q)].map(e => (e.innerText || "").trim()).sort((a, b) => b.length - a.length)[0];
+      if (t && t.length > 40) return t.slice(0, 3000);
+    }
+    return "";
+  }
+  function detailName(doc) {
+    const e = doc.querySelector('.professional-name, .advertiser-name, [class*="advertiser" i] [class*="name" i], [class*="AdvertiserName"], [class*="contact-name" i], [class*="owner-name" i]');
+    const t = e ? (e.innerText || "").trim().split("\n")[0] : "";
+    return t && t.length < 80 ? t : null;
+  }
+  function loadFrame(url, ms = 25000) {
+    return new Promise(resolve => {
+      const f = document.createElement("iframe");
+      f.style.cssText = "position:fixed;left:-3000px;top:0;width:1200px;height:900px;border:0;opacity:0;pointer-events:none";
+      let done = false;
+      const fin = ok => { if (done) return; done = true; resolve(ok ? f : (f.remove(), null)); };
+      f.onload = () => { try { fin(!!(f.contentDocument && f.contentDocument.body && f.contentDocument.location.href !== "about:blank")); } catch { fin(false); } };
+      setTimeout(() => fin(false), ms);
+      f.src = url; document.body.appendChild(f);
+    });
+  }
+  async function detail(url) {
+    const f = await loadFrame(url);
+    if (f) {
+      try {
+        const doc = f.contentDocument;
+        await sleep(rnd(1500, 2500));
+        // aceita cookies só do necessário, se aparecer
+        [...doc.querySelectorAll("button")].find(b => /^(rechazar|solo necesarias|continuar sin aceptar)/i.test((b.innerText || "").trim()))?.click();
+        const btns = [...doc.querySelectorAll('button, a, [role="button"], span')].filter(b => PHONE_BTN.test((b.innerText || b.getAttribute("aria-label") || "").trim()));
+        for (const b of btns.slice(0, 3)) { try { b.click(); } catch {} await sleep(rnd(1500, 2500)); if (phonesIn(doc).length) break; }
+        let phones = phonesIn(doc);
+        for (let i = 0; i < 4 && !phones.length && btns.length; i++) { await sleep(1000); phones = phonesIn(doc); }
+        return {phones, text: detailText(doc), name: detailName(doc)};
+      } catch (e) { /* cai no modo sem clique */ } finally { f.remove(); }
+    }
+    try {   // o site não deixa abrir dentro da página: lê o HTML (pega número se já estiver visível)
+      const html = await (await fetch(url, {credentials: "include"})).text();
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      return {phones: phonesIn(doc), text: detailText(doc), name: detailName(doc)};
+    } catch { return null; }
+  }
+  async function enrich(items, opts) {
+    const max = opts.max_details ?? 40;
+    const [dmin, dmax] = opts.delay_seconds || [3, 6];
+    let n = 0;
+    for (const it of items) {
+      if (!it._ad || n >= max || window.__serviiaStop) continue;
+      n++;
+      const d = await detail(it.url);
+      if (d) {
+        if (d.text && !it.text.includes(d.text.slice(0, 60))) it.text = (it.text + "\n\n" + d.text).slice(0, 5000);
+        if (d.phones.length) { it.phone = d.phones[0]; it.text += "\nTeléfono: " + d.phones.join(" / "); }
+        if (d.name && !it.author_name) it.author_name = d.name;
+      }
+      await sleep(rnd(dmin, dmax) * 1000);
+    }
+    return items;
   }
 
   function extract() {
@@ -177,7 +269,10 @@
     }
     await sleep(1500);
     for (const it of extract()) { const k = it.text.slice(0, 120); const prev = all.get(k); if (prev && !prev.platform_id && it.platform_id) all.set(k, it); }
-    return [...all.values()].filter(it => !cutoff || !it._ts || it._ts >= cutoff - 3600000);
+    const res = [...all.values()].filter(it => !cutoff || !it._ts || it._ts >= cutoff - 3600000);
+    // portais (Idealista, Fotocasa...): entra em cada anúncio para pegar o telefone e o texto completo
+    if (!location.hostname.includes("facebook.com") && opts.details !== false) await enrich(res, opts);
+    return res;
   }
 
   async function fill(text) {
