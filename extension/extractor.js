@@ -1,7 +1,6 @@
 /* Injetado nas páginas. Expõe window.__serviia.collect(opts) e window.__serviia.fill(text).
    Lê o que está visível para a conta logada: rola o feed, expande "Ver más" e extrai os posts. */
 (() => {
-  if (window.__serviia) return;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const rnd = (a, b) => a + Math.random() * (b - a);
   let SEE_MORE = /^(ver m[aá]s|see more|ver mais|mostrar m[aá]s)$/i;

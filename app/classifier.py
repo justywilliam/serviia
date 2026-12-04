@@ -50,7 +50,9 @@ P_PRICE = r"\d[\d.,]*\s?(€|eur\b|euros\b)"
 # quem CONTRATA (vaga / pedido): ganha de "con experiencia", "responsable", etc.
 P_EMPLOYER = (r"\b(se busca|se buscan|se necesita|se necesitan|buscamos|necesitamos|precisamos|se requiere|se solicita|"
               r"se precisa|estamos buscando|ofrecemos (contrato|sueldo|salario|alta)|interesad[oa]s (enviar|mandar|llamar|escribir)|"
-              r"enviar curriculum|mandar cv|enviar cv|incorporacion inmediata|we are looking for|we need|hiring)\b")
+              r"enviar curriculum|mandar cv|enviar cv|incorporacion inmediata|we are looking for|we need|hiring|"
+              r"pagamos|se paga|pago (de|por)|sueldo de|salario de|remuneracion|ofrecemos|alta en la seguridad social|"
+              r"con contrato|contrato de trabajo|horario de)\b")
 P_QUOTE = r"\b(presupuesto|presupuestos|orcamento|orcamentos|quote|quotes|cuanto cobra|cuanto costaria|cuanto me cobrarian|quanto custa|quanto cobra|how much)\b"
 P_OFFER = [
     (r"\b(me ofrezco|ofrezco|se ofrece|nos ofrecemos|ofrecemos|disponible para|disponibilidad para|"

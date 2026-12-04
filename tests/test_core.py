@@ -242,3 +242,9 @@ def test_employer_beats_experience_words():
     for t in ["Hola, mi nombre es Maruja, tengo 53 años y cuento con experiencia en limpieza, busco trabajo",
               "Soy cuidadora con experiencia, busco empleo interna en Alicante"]:
         assert classify_rules("", t)["intent"] in ("oferece_servico", "empresa_anuncia"), t
+
+
+def test_salary_means_vacancy():
+    for t in ["Familia en Alicante: cuidadora interna, pagamos 1.100€ al mes, alta en la seguridad social",
+              "Señora mayor necesita compañía por las tardes en San Juan, se paga 9€ la hora"]:
+        assert classify_rules("", t)["intent"] == "procura_profissional", t

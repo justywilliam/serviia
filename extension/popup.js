@@ -3,7 +3,10 @@ const out = t => $("#out").textContent = t;
 const send = msg => new Promise(r => chrome.runtime.sendMessage(msg, r));
 
 async function load() {
-  const s = await chrome.storage.local.get(["server", "key", "lastCycle", "lastResult", "running", "pending"]);
+  const s = await chrome.storage.local.get(["server", "key", "lastCycle", "lastResult", "running", "pending", "readerSource"]);
+  let us = false; try { us = !!(chrome.userScripts && chrome.userScripts.execute); } catch {}
+  $("#reader").innerHTML = us ? `✔ Leitor atualizado pelo servidor${s.readerSource ? " (" + s.readerSource + ")" : ""}`
+    : `⚠ Ligue <b>"Permitir scripts do usuário"</b> nos detalhes da extensão para receber atualizações sem baixar`;
   $("#server").value = s.server || ""; $("#key").value = s.key || "";
   if (s.running) out("Ciclo em andamento…");
   else if (s.lastResult) { const r = s.lastResult;

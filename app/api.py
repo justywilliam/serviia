@@ -720,6 +720,15 @@ async def ext_task_done(request):
 
 
 @need_key
+async def ext_script(request):
+    """O 'leitor' (extractor.js) vem do servidor: melhorias chegam pelo Atualizar sistema, sem baixar a extensão."""
+    from . import config
+    code = (config.BASE_DIR / "extension" / "extractor.js").read_text(encoding="utf-8")
+    import hashlib
+    return J({"version": hashlib.sha1(code.encode()).hexdigest()[:10], "code": code})
+
+
+@need_key
 async def ext_status(request):
     """Consulta rápida antes de cada grupo/busca: a extensão para se o painel pausou ou parou o robô."""
     return J({"state": db.get_setting("engine_state", "parado")})
@@ -852,6 +861,7 @@ routes = [
     Route("/api/ext/config", ext_config),
     Route("/api/ext/ingest", ext_ingest, methods=["POST"]),
     Route("/api/ext/status", ext_status),
+    Route("/api/ext/script", ext_script),
     Route("/api/ext/task_done", ext_task_done, methods=["POST"]),
     Route("/api/ext/actions", ext_actions),
     Route("/api/ext/actions/{id:int}", ext_action_result, methods=["POST"]),

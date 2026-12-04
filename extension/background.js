@@ -27,10 +27,50 @@ function waitLoad(tabId, timeout = 45000) {
   });
 }
 
+// Leitor vindo do servidor (chrome.userScripts). Se não der, usa o leitor que veio na extensão.
+let SCRIPT = {version: null, code: null, at: 0};
+async function serverScript() {
+  if (SCRIPT.code && Date.now() - SCRIPT.at < 5 * 60000) return SCRIPT;
+  try { const r = await call("/ext/script"); SCRIPT = {version: r.version, code: r.code, at: Date.now()}; } catch {}
+  return SCRIPT;
+}
+function userScriptsOk() { try { return !!(chrome.userScripts && chrome.userScripts.execute); } catch { return false; } }
+
 async function runInTab(tabId, fn, args = []) {
+  const sc = userScriptsOk() ? await serverScript() : {};
+  if (sc.code) {
+    try {
+      // roda o leitor e guarda o resultado na página; depois busca até terminar (serve para leituras longas)
+      const call_ = `window.__serviiaDone = false; window.__serviiaResult = null;
+        Promise.resolve((${fn.toString()})(...${JSON.stringify(args)}))
+          .then(r => { window.__serviiaResult = JSON.stringify(r ?? null); window.__serviiaDone = true; })
+          .catch(e => { window.__serviiaResult = JSON.stringify({__error: String(e)}); window.__serviiaDone = true; }); 1;`;
+      await chrome.userScripts.execute({target: {tabId}, js: [{code: sc.code + "\n;" + call_}], injectImmediately: true});
+      const t0 = Date.now();
+      while (Date.now() - t0 < 45 * 60000) {           // até 45 min por grupo
+        await sleep(2000);
+        const [r] = await chrome.userScripts.execute({target: {tabId}, js: [{code: "window.__serviiaDone ? window.__serviiaResult : '__wait__'"}]});
+        const v = r && r.result;
+        if (v !== "__wait__" && v !== undefined) {
+          await save({readerSource: `servidor ${sc.version}`});
+          const out = JSON.parse(v);
+          if (out && out.__error) throw new Error(out.__error);
+          return out;
+        }
+      }
+      throw new Error("leitura passou de 45 min");
+    } catch (e) { await report("warn", "Leitor do servidor falhou; usando o da extensão", e.message); }
+  }
+  await save({readerSource: userScriptsOk() ? "extensão (servidor indisponível)" : "extensão (ligue 'Permitir scripts do usuário')"});
   await chrome.scripting.executeScript({target: {tabId}, files: ["extractor.js"]});
   const [res] = await chrome.scripting.executeScript({target: {tabId}, func: fn, args});
   return res && res.result;
+}
+
+async function setStopFlag(tabId) {
+  const code = "window.__serviiaStop = true;";
+  try { if (userScriptsOk()) await chrome.userScripts.execute({target: {tabId}, js: [{code}]}); } catch {}
+  try { await chrome.scripting.executeScript({target: {tabId}, func: () => { window.__serviiaStop = true; }}); } catch {}
 }
 
 function groupUrl(u) {
@@ -49,7 +89,7 @@ function watchStop(tabId) {
   const h = setInterval(async () => {
     let stop = (await chrome.storage.local.get("stopRequested")).stopRequested;
     if (!stop) { try { stop = (await call("/ext/status")).state !== "rodando"; } catch {} }
-    if (stop) { try { await chrome.scripting.executeScript({target: {tabId}, func: () => { window.__serviiaStop = true; }}); } catch {} }
+    if (stop) await setStopFlag(tabId);
   }, 5000);
   return () => clearInterval(h);
 }
@@ -183,7 +223,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       // não fecha nada à força: a página em leitura encerra e entrega o que já leu; depois a rodada para
       await save({stopRequested: true});
       const {workTabs = []} = await chrome.storage.local.get("workTabs");
-      for (const id of workTabs) { try { await chrome.scripting.executeScript({target: {tabId: id}, func: () => { window.__serviiaStop = true; }}); } catch {} }
+      for (const id of workTabs) await setStopFlag(id);
       return reply({ok: true});
     }
     if (msg.type === "captureTab") {
