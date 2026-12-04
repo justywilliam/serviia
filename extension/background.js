@@ -185,6 +185,8 @@ async function cycle(force = false) {
     summary.errors.push(e.message);
   } finally {
     await save({running: false, lastCycle: summary.at, lastResult: summary});
+    const {kickPending} = await chrome.storage.local.get("kickPending");
+    if (kickPending) { await save({kickPending: false}); setTimeout(() => cycle(), 1500); }
   }
   return summary;
 }
@@ -225,6 +227,12 @@ chrome.alarms.onAlarm.addListener(a => { if (a.name === "serviia-cycle") cycle()
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
     if (msg.type === "test") return reply(await call("/ext/config").then(c => ({ok: true, c})).catch(e => ({ok: false, error: e.message})));
+    if (msg.type === "kick") {
+      // painel clicou em Iniciar: começa já; se ainda estiver terminando a rodada anterior, começa logo depois
+      const {running, heartbeat = 0} = await chrome.storage.local.get(["running", "heartbeat"]);
+      if (running && Date.now() - heartbeat < 3 * 60000) { await save({kickPending: true}); return reply({ok: true, queued: true}); }
+      cycle(); return reply({ok: true});
+    }
     if (msg.type === "cycle") { await save({running: false}); return reply(await cycle(true)); }
     if (msg.type === "stop") {
       // não fecha nada à força: a página em leitura encerra e entrega o que já leu; depois a rodada para

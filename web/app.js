@@ -166,6 +166,7 @@ VIEWS.dashboard = async () => {
     const a = b.dataset.eng;
     if (a === "reset" && !confirm("Refazer a carga inicial dos últimos 3 dias?")) return;
     await api(`/engine/${a === "reset" ? "restart" : a}`, {method: "POST", body: {reset_initial: a === "reset"}});
+    if (["start", "restart", "reset"].includes(a)) window.postMessage({serviia: "kick"}, location.origin);  // a extensão começa na hora
     toast("OK"); refreshBadge(); VIEWS.dashboard();
   });
 };
