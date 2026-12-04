@@ -104,8 +104,10 @@ async function collectWhatsApp(t, conf) {
 
 async function cycle(force = false) {
   const st = await cfg();
-  if (st.running) return;
-  await save({running: true});
+  const {runningSince = 0} = await chrome.storage.local.get("runningSince");
+  // rodada "presa" (extensão trocada/fechada no meio): libera depois de 3 h
+  if (st.running && Date.now() - runningSince < 3 * 3600000) return;
+  await save({running: true, runningSince: Date.now()});
   const summary = {at: new Date().toISOString(), groups: 0, new: 0, merged: 0, fetched: 0, errors: []};
   try {
     const conf = await call("/ext/config?cycle=1");
@@ -169,7 +171,7 @@ async function schedule() {
   } catch { chrome.alarms.create("serviia-cycle", {periodInMinutes: 20}); }
 }
 
-chrome.runtime.onInstalled.addListener(schedule);
+chrome.runtime.onInstalled.addListener(() => { save({running: false, stopRequested: false}); schedule(); });
 chrome.runtime.onStartup.addListener(() => { save({running: false}); schedule(); });
 chrome.alarms.onAlarm.addListener(a => { if (a.name === "serviia-cycle") cycle(); });
 
