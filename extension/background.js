@@ -8,6 +8,7 @@ async function cfg() { return chrome.storage.local.get(["server", "key", "cursor
 async function save(o) { return chrome.storage.local.set(o); }
 
 async function call(path, opt = {}) {
+  chrome.storage.local.set({heartbeat: Date.now()});
   const {server, key} = await cfg();
   if (!server || !key) throw new Error("Configure servidor e chave na extensão");
   const r = await fetch(server.replace(/\/$/, "") + "/api" + path, {
@@ -49,6 +50,7 @@ async function runInTab(tabId, fn, args = []) {
       const t0 = Date.now();
       while (Date.now() - t0 < 45 * 60000) {           // até 45 min por grupo
         await sleep(2000);
+        chrome.storage.local.set({heartbeat: Date.now()});
         const [r] = await chrome.userScripts.execute({target: {tabId}, js: [{code: "window.__serviiaDone ? window.__serviiaResult : '__wait__'"}]});
         const v = r && r.result;
         if (v !== "__wait__" && v !== undefined) {
@@ -144,10 +146,15 @@ async function collectWhatsApp(t, conf) {
 
 async function cycle(force = false) {
   const st = await cfg();
-  const {runningSince = 0} = await chrome.storage.local.get("runningSince");
-  // rodada "presa" (extensão trocada/fechada no meio): libera depois de 3 h
-  if (st.running && Date.now() - runningSince < 3 * 3600000) return;
-  await save({running: true, runningSince: Date.now()});
+  const {heartbeat = 0} = await chrome.storage.local.get("heartbeat");
+  // se o Chrome desligou o fundo da extensão no meio da rodada, o "sinal de vida" para de ser atualizado:
+  // depois de 3 min sem sinal, a rodada é retomada (a fila está guardada no servidor)
+  if (st.running && Date.now() - heartbeat < 3 * 60000) return;
+  await save({running: true, runningSince: Date.now(), heartbeat: Date.now()});
+  // fecha abas de trabalho que ficaram abertas de uma rodada interrompida
+  { const {workTabs = []} = await chrome.storage.local.get("workTabs");
+    for (const id of workTabs) { try { await chrome.tabs.remove(id); } catch {} }
+    await save({workTabs: []}); }
   const summary = {at: new Date().toISOString(), groups: 0, new: 0, merged: 0, fetched: 0, errors: []};
   try {
     const conf = await call("/ext/config?cycle=1");
@@ -207,8 +214,8 @@ async function prepareActions() {
 async function schedule() {
   try {
     const conf = await call("/ext/config");
-    chrome.alarms.create("serviia-cycle", {periodInMinutes: Math.max(1, conf.cycle_minutes || 20)});
-  } catch { chrome.alarms.create("serviia-cycle", {periodInMinutes: 20}); }
+    chrome.alarms.create("serviia-cycle", {periodInMinutes: 1});
+  } catch { chrome.alarms.create("serviia-cycle", {periodInMinutes: 1}); }
 }
 
 chrome.runtime.onInstalled.addListener(() => { save({running: false, stopRequested: false}); schedule(); });
