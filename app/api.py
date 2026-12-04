@@ -333,7 +333,7 @@ async def reclassify(request):
         cut = start_of_day_utc(int(db.get_setting("initial_days", 3)) - 1).isoformat()
         freed = db.execute("DELETE FROM discards WHERE at>=? AND reason IN ('oferece_servico','empresa_anuncia','publicidade',"
                            "'conversa','indefinido','baixa_confianca','fora_das_categorias','contratacao_realizada',"
-                           "'procura_casa','venda','temporada','por_noite','fora_da_area')", (cut,))
+                           "'procura_casa','venda','temporada','por_noite','fora_da_area','sem_link_direto')", (cut,))
         db.log("info", "painel", f"Reclassificação: {moved} movidas para descartes; {freed} descartes liberados para reavaliação")
         return moved
     return J({"moved": await run_in_threadpool(run)})

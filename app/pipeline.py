@@ -56,7 +56,11 @@ def has_direct_link(item):
         return False
     if "facebook.com" in url:
         # link do post, ou o link da pessoa dentro do grupo (mostra os posts dela no grupo)
-        return bool(re.search(r"/(posts|permalink)/|story_fbid=|/permalink\.php|/groups/[^/]+/user/\d+", url))
+        if re.search(r"/(posts|permalink)/|story_fbid=|/permalink\.php|/groups/[^/]+/user/\d+", url):
+            return True
+        # perfil ou página de quem publicou (serve como contato); a página do GRUPO ou a busca não servem
+        path = re.sub(r"^https?://[^/]+", "", url).split("?")[0].rstrip("/")
+        return bool(path) and not re.match(r"^/(groups/[^/]+|search.*|watch.*|marketplace.*|photo.*)$", path)
     if re.search(r"[?&](s|q|keywords)=|/app/search|/anuncios-en-", url):
         return False  # página de busca/categoria, não é o anúncio
     return True

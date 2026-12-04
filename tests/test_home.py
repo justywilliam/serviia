@@ -59,3 +59,12 @@ def test_rental_in_services_group_goes_to_home(src):
     assert st["new"] == 2 and st["to_home"] == 1
     mods = {r["module"]: r["category_slug"] for r in db.query("SELECT module, category_slug FROM opportunities")}
     assert mods == {"home": "home-quarto", "servicos": "limpeza"}
+
+
+def test_page_post_with_profile_link_enters(src):
+    st = ingest([{"platform": "facebook", "url": "https://www.facebook.com/InmoCarolinas", "author_name": "Inmo Carolinas",
+                  "text": "¡HABITACIÓN DISPONIBLE EN CAROLINAS ALTAS! Se alquila habitación en piso compartido, 350€ al mes",
+                  "published": "2 h"},
+                 {"platform": "facebook", "url": "https://www.facebook.com/groups/12345/", "author_name": "X",
+                  "text": "Se alquila habitación en Benalúa 300€ al mes", "published": "1 h"}], src)
+    assert st["new"] == 1 and st["to_home"] == 2

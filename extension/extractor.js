@@ -90,7 +90,8 @@
     const groupName = (document.querySelector("h1") || {}).innerText || document.title;
     return {
       platform: "facebook", platform_id: pid,
-      url: perma ? perma.href : (userLink ? userLink.href.split("?")[0] : null),
+      // link: do post; se não tiver, da pessoa no grupo; se não, do perfil/página de quem publicou
+      url: perma ? perma.href : (userLink ? userLink.href.split("?")[0] : (authorA && authorA.href ? authorA.href.split("?")[0] : null)),
       text, author_name: authorA ? authorA.innerText.trim() : null,
       author_url: authorA ? authorA.href.split("?")[0] : (userLink ? userLink.href.split("?")[0] : null),
       published: published && published.length < 80 && !/^facebook/i.test(published) ? published : null,
