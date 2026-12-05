@@ -133,6 +133,10 @@
       if (!src || src.startsWith("data:") || /\.svg(\?|$)/i.test(src)) continue;
       const alt = (img.getAttribute("alt") || "").toLowerCase();
       if (/logo|icon|avatar|perfil|profile|mapa|map|banner|publicidad/.test(alt + " " + src.toLowerCase())) continue;
+      // "esqueleto" de carregamento (retângulos cinza), sprites e imagens padrão não são fotos do imóvel
+      if (/placeholder|skeleton|loading|lazy|blank|sprite|spinner|no-?photo|sin-?foto|default/i.test(src)) continue;
+      // idealista: só as fotos do anúncio (servidor de imagens deles)
+      if (/idealista\./.test(location.hostname) && !/image\.master/.test(src)) continue;
       const w = img.naturalWidth || +img.getAttribute("width") || 0;
       if (img.tagName === "IMG" && w && w < 200) continue;
       try { src = new URL(src, location.href).href; } catch { continue; }

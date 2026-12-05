@@ -441,6 +441,14 @@ def run_home():
             db.set_setting(k, v)
     if not db.get_setting("home_reclass_rooms_v1"):
         reclass_rooms()
+    if db.get_setting("home_fix_idealista_imgs_v1") is None:
+        # as primeiras fotos do idealista eram o "esqueleto" cinza de carregamento: limpa e revisa de novo
+        try:
+            n = db.execute("UPDATE opportunities SET images='[]', reviewed_at=NULL WHERE COALESCE(module,'servicos')='home' "
+                           "AND platform LIKE '%idealista%' AND images IS NOT NULL AND images != '[]'")
+            db.set_setting("home_fix_idealista_imgs_v1", n or 0)
+        except Exception:
+            pass   # banco novo: colunas de fotos ainda não existem
     # servidor já instalado: inclui Fotocasa e Habitaclia na fonte de portais
     for src in db.query("SELECT id, config FROM sources WHERE connector='extension' AND COALESCE(module,'servicos')='home'"):
         cfg = db.jload(src["config"], {}) or {}
