@@ -566,7 +566,7 @@ function badge(o) {
 const prettyTel = p => { const d = (p || "").replace(/[^\d+]/g, ""); const m = d.match(/^\+34(\d{3})(\d{3})(\d{3})$/); return m ? `${m[1]} ${m[2]} ${m[3]}` : d; };
 function photos(o) {
   const imgs = (o.images || []).slice(0, 2);
-  if (!imgs.length) return `<div class="ph-note">${esc(t(o.third_party ? "foto_sin_ter" : "foto_sin"))}</div>`;
+  if (!imgs.length) return `<div class="ph-empty">?</div><div class="ph-note">${esc(t(o.third_party ? "foto_sin_ter" : "foto_sin"))}</div>`;
   return `<div class="ph ph${imgs.length}">${imgs.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" loading="lazy" alt="" onerror="this.parentNode.remove()"></a>`).join("")}</div>
     <div class="ph-note">${esc(t(o.third_party ? "foto_sin_ter" : "foto_con"))}</div>`;
 }
