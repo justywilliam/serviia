@@ -248,6 +248,16 @@
     const t = plain(text).replace(PROV_PAREN, " ");
     return cities.some(c => { const n = plain(c).replace(/^l'/, ""); return new RegExp("(^|[^a-z])" + n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^a-z]|$)").test(t); });
   }
+  // não abre (nem clica no telefone) o que o card já mostra que não serve para o SERVIA Home:
+  // imobiliária/agência, gente procurando casa, venda de imóvel ou aluguel por noite
+  function skipByCard(text) {
+    const t = plain(text).replace(/\b(sin|no|abstenerse|nada de)\s+(\w+\s+){0,2}(agencias?|inmobiliarias?|intermediarios?|comision(es)?|honorarios)\b/g, " ");
+    if (/\b(inmobiliaria|agencia inmobiliaria|gestion inmobiliaria|honorarios|comision de agencia|real estate|api colegiado)\b/.test(t)) return true;
+    if (/\b(busco|buscamos|necesito) (una |un )?(habitacion|piso|casa|estudio|apartamento|alquiler)\b/.test(t)) return true;
+    if (/\b(se vende|vendo (piso|casa|apartamento)|en venta|precio de venta)\b/.test(t) && !/alquil/.test(t)) return true;
+    if (/\b(por noche|\/noche|airbnb)\b/.test(t)) return true;
+    return false;
+  }
   async function enrich(items, opts) {
     // entra em cada anúncio novo, clica em "Ver teléfono"/"Llamar" e pega o número (e o texto completo)
     const max = opts.max_details ?? 40;
@@ -256,6 +266,7 @@
     for (const it of items) {
       if (!it._ad || it._known || n >= max || window.__serviiaStop) continue;
       if (it.seller === "profesional") continue;              // imobiliária: nem abre
+      if (skipByCard(it.text)) continue;                      // o próprio card já mostra que não serve
       if (!inCities(it.text, opts.cities)) continue;          // página de província: só as cidades do SERVIA Home
       n++;
       const d = await detail(it.url);
