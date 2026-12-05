@@ -170,6 +170,26 @@ async def home_run_now(request):
 
 
 @need_user
+async def home_media_test(request):
+    """Diagnóstico: o servidor consegue baixar esta imagem?"""
+    import requests as rq
+    from .media import UA
+    b = await body(request)
+    u = b.get("url") or ""
+    out = {}
+    for ref in (True, False):
+        try:
+            h = {"User-Agent": UA, "Accept": "image/avif,image/webp,image/*,*/*;q=0.8"}
+            if ref:
+                h["Referer"] = "https://www.idealista.com/"
+            r = rq.get(u, headers=h, timeout=12)
+            out["ref" if ref else "noref"] = [r.status_code, r.headers.get("content-type"), len(r.content)]
+        except Exception as e:
+            out["ref" if ref else "noref"] = str(e)[:120]
+    return J(out)
+
+
+@need_user
 async def home_captcha_clear(request):
     """Tira o aviso de captcha do painel (todos os sites ou só um)."""
     b = await body(request) if request.method == "POST" else {}
@@ -1153,6 +1173,7 @@ routes = [
     Route("/api/home/run_now", home_run_now, methods=["POST"]),
     Route("/api/home/review_now", home_review_now, methods=["POST"]),
     Route("/api/home/captcha_clear", home_captcha_clear, methods=["POST"]),
+    Route("/api/home/media_test", home_media_test, methods=["POST"]),
     Route("/api/home/add_platforms", home_add_platforms, methods=["POST"]),
     Route("/api/mode", mode),
     Route("/api/ext/known", ext_known),

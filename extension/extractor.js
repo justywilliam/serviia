@@ -249,7 +249,8 @@
     const t = (doc.body ? doc.body.innerText : "").slice(0, 4000);
     return /(este anuncio ya no est[aá] (publicado|disponible)|anuncio (desactivado|eliminado|no disponible|caducado)|ya no est[aá] disponible|this (listing|ad) is no longer available|p[aá]gina no encontrada|no hemos encontrado (el|este) anuncio)/i.test(t);
   }
-  async function detail(url) {
+  async function detail(url, dopts = {}) {
+    const click = dopts.click !== false;     // revisão de fotos: não clica em nada, só lê
     const f = await loadFrame(url);
     if (f) {
       try {
@@ -258,8 +259,10 @@
         if (hasCaptcha(doc)) { window.__serviiaCaptcha = true; return null; }
         // aceita cookies só do necessário, se aparecer
         [...doc.querySelectorAll("button")].find(b => /^(rechazar|solo necesarias|continuar sin aceptar)/i.test((b.innerText || "").trim()))?.click();
-        const btns = [...new Set([...doc.querySelectorAll(PHONE_BTN_SEL),
-          ...[...doc.querySelectorAll('button, a, [role="button"], span')].filter(b => PHONE_BTN.test((b.innerText || b.getAttribute("aria-label") || "").trim()))])];
+        // não clica em link que abre outra aba/app (tel:, mailto:, _blank): o número desses já é lido direto do link
+        const safe = b => !(b.tagName === "A" && (/^(tel|mailto|whatsapp|sms):/i.test(b.getAttribute("href") || "") || /_blank|_top|_parent/i.test(b.getAttribute("target") || "")));
+        const btns = !click ? [] : [...new Set([...doc.querySelectorAll(PHONE_BTN_SEL),
+          ...[...doc.querySelectorAll('button, a, [role="button"], span')].filter(b => PHONE_BTN.test((b.innerText || b.getAttribute("aria-label") || "").trim()))])].filter(safe);
         for (const b of btns.slice(0, 3)) { try { b.click(); } catch {} await sleep(rnd(900, 1400)); if (phonesIn(doc).length) break; }
         let phones = phonesIn(doc);
         for (let i = 0; i < 3 && !phones.length && btns.length; i++) { await sleep(700); phones = phonesIn(doc); }
@@ -318,7 +321,8 @@
     const [dmin, dmax] = opts.detail_delay || [1.2, 2.5];
     for (const r of list) {
       if (window.__serviiaStop) break;
-      const d = await detail(r.url);
+      let d = null;
+      try { d = await detail(r.url, {click: false}); } catch { d = null; }
       if (window.__serviiaCaptcha) break;
       out.push({id: r.id, images: d ? (d.images || []) : [], gone: d ? !!d.gone : false, ok: !!d});
       await sleep(rnd(dmin, dmax) * 1000);
