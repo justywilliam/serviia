@@ -397,12 +397,15 @@ HOME_SETTINGS = dict(DEFAULT_SETTINGS, **{
     "client_default_months": 2,
     "home_rented_threshold": 5,
     # preços do painel do cliente (editáveis em Configurações). O desconto é calculado sobre o preço de 1 mês.
-    "home_plans": [{"meses": 1, "precio": 20}, {"meses": 2, "precio": 25}, {"meses": 3, "precio": 27, "destacado": True}],
+    # actualizaciones = quantas vezes por dia o cliente desse plano recebe anúncios novos (1 = só o lote do dia, às 12h)
+    "home_plans": [{"meses": 1, "precio": 20, "actualizaciones": 1}, {"meses": 2, "precio": 25, "actualizaciones": 3},
+                   {"meses": 3, "precio": 27, "destacado": True, "actualizaciones": 3}],
+    "home_basic_cutoff": "12:00",            # plano de 1 atualização/dia: vê os anúncios achados até as 12h (Espanha) de cada dia
     "home_promo_label": "Promoción de diciembre",
     "home_payments": ["Bizum", "Wise", "Revolut"],
     # depoimentos na página inicial (dá para desligar em Configurações)
     "home_show_testimonials": True,
-    "home_testimonials": [{"nombre": "Camila Rodrigues", "pais": "Brasil", "codigo": "br", "texto": "Encontré un piso directamente con el propietario y me ahorré las comisiones de la inmobiliaria. ¡La experiencia fue mucho más sencilla de lo que esperaba!"}, {"nombre": "Rafael Martins", "pais": "Brasil", "codigo": "br", "texto": "Me gustó mucho la facilidad para encontrar anuncios y contactar directamente con los propietarios. Una alternativa que realmente facilita la búsqueda."}, {"nombre": "Laura Martínez", "pais": "España", "codigo": "es", "texto": "Llevaba semanas buscando alquiler y con SERVIA HOME encontré una opción interesante sin tener que pagar comisiones inmobiliarias. ¡Muy recomendable!"}, {"nombre": "Yacine Benali", "pais": "Argelia", "codigo": "dz", "texto": "Una forma práctica de encontrar alojamiento y contactar directamente con propietarios. Me ahorró tiempo y muchas complicaciones."}, {"nombre": "Amine El Amrani", "pais": "Marruecos", "codigo": "ma", "texto": "Encontré varias opciones de alquiler sin complicarme con intermediarios. Me parece una iniciativa excelente para quienes buscan ahorrar."}],              # avisos de "já alugado" de clientes diferentes para o anúncio sair sozinho              # aprovação padrão do cliente: 2 meses (~60 dias)
+    "home_testimonials": [{"nombre": "Camila Rodrigues", "pais": {"es": "Brasil", "pt": "Brasil", "en": "Brazil"}, "codigo": "br", "texto": {"es": "Encontré un piso directamente con el propietario y me ahorré las comisiones de la inmobiliaria. ¡La experiencia fue mucho más sencilla de lo que esperaba!", "pt": "Encontrei um apartamento direto com o proprietário e economizei as comissões da imobiliária. A experiência foi muito mais simples do que eu esperava!", "en": "I found a flat directly with the owner and saved the agency fees. The experience was much simpler than I expected!"}}, {"nombre": "Rafael Martins", "pais": {"es": "Brasil", "pt": "Brasil", "en": "Brazil"}, "codigo": "br", "texto": {"es": "Me gustó mucho la facilidad para encontrar anuncios y contactar directamente con los propietarios. Una alternativa que realmente facilita la búsqueda.", "pt": "Gostei muito da facilidade para encontrar anúncios e falar direto com os proprietários. Uma alternativa que realmente facilita a busca.", "en": "I really liked how easy it was to find listings and contact the owners directly. An alternative that truly makes the search easier."}}, {"nombre": "Laura Martínez", "pais": {"es": "España", "pt": "Espanha", "en": "Spain"}, "codigo": "es", "texto": {"es": "Llevaba semanas buscando alquiler y con SERVIA HOME encontré una opción interesante sin tener que pagar comisiones inmobiliarias. ¡Muy recomendable!", "pt": "Eu estava há semanas procurando aluguel e com o SERVIA HOME encontrei uma opção interessante sem pagar comissão de imobiliária. Super recomendo!", "en": "I'd been looking for a rental for weeks and with SERVIA HOME I found a great option without paying agency fees. Highly recommended!"}}, {"nombre": "Yacine Benali", "pais": {"es": "Argelia", "pt": "Argélia", "en": "Algeria"}, "codigo": "dz", "texto": {"es": "Una forma práctica de encontrar alojamiento y contactar directamente con propietarios. Me ahorró tiempo y muchas complicaciones.", "pt": "Uma forma prática de encontrar moradia e falar direto com os proprietários. Me poupou tempo e muitas complicações.", "en": "A practical way to find accommodation and contact owners directly. It saved me time and a lot of hassle."}}, {"nombre": "Amine El Amrani", "pais": {"es": "Marruecos", "pt": "Marrocos", "en": "Morocco"}, "codigo": "ma", "texto": {"es": "Encontré varias opciones de alquiler sin complicarme con intermediarios. Me parece una iniciativa excelente para quienes buscan ahorrar.", "pt": "Encontrei várias opções de aluguel sem complicação com intermediários. Acho uma iniciativa excelente para quem quer economizar.", "en": "I found several rental options without dealing with middlemen. I think it's an excellent initiative for anyone looking to save money."}}],              # avisos de "já alugado" de clientes diferentes para o anúncio sair sozinho              # aprovação padrão do cliente: 2 meses (~60 dias)
 })
 
 HOME_EXTRA_SOURCES = [
@@ -420,6 +423,15 @@ def run_home():
     for k, v in HOME_SETTINGS.items():
         if db.get_setting(k) is None:
             db.set_setting(k, v)
+    # servidor já instalado: completa planos e depoimentos com os campos novos, sem apagar o que foi editado
+    plans = db.get_setting("home_plans") or []
+    if any("actualizaciones" not in p for p in plans):
+        dflt = {p["meses"]: p.get("actualizaciones", 3) for p in HOME_SETTINGS["home_plans"]}
+        db.set_setting("home_plans", [dict(p, actualizaciones=p.get("actualizaciones", dflt.get(int(p.get("meses", 0)), 3))) for p in plans])
+    tst = db.get_setting("home_testimonials") or []
+    if any(isinstance(t.get("texto"), str) for t in tst):
+        by_name = {t["nombre"]: t for t in HOME_SETTINGS["home_testimonials"]}
+        db.set_setting("home_testimonials", [by_name.get(t["nombre"], t) if isinstance(t.get("texto"), str) else t for t in tst])
     from .home import CATEGORIES as HOME_CATS
     for slug, name in HOME_CATS:
         if not db.one("SELECT id FROM categories WHERE slug=?", (slug,)):

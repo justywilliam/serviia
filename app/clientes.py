@@ -62,6 +62,32 @@ def add_months(start, months):
     return d.replace(year=y, month=m, day=day, hour=23, minute=59, second=59, microsecond=0)
 
 
+def updates_per_day(c):
+    """Quantas atualizações por dia o plano do cliente dá (1 ou 3), conforme os planos de Configurações."""
+    plans = db.get_setting("home_plans") or []
+    pm = int((c or {}).get("plan_months") or 0)
+    for p_ in plans:
+        if int(p_.get("meses", 0)) == pm:
+            return int(p_.get("actualizaciones") or 3)
+    return 3
+
+
+def basic_cutoff(c):
+    """Plano de 1 atualização/dia: horário-limite (UTC) dos anúncios que ele pode ver — o último corte diário que já passou."""
+    if updates_per_day(c) != 1:
+        return None
+    from .dates import TZ
+    try:
+        h, m = [int(x) for x in str(db.get_setting("home_basic_cutoff", "12:00")).split(":")[:2]]
+    except ValueError:
+        h, m = 12, 0
+    now = datetime.now(TZ)
+    cut = now.replace(hour=h, minute=m, second=0, microsecond=0)
+    if cut > now:
+        cut -= timedelta(days=1)
+    return cut.astimezone(timezone.utc).isoformat()
+
+
 def effective_status(c):
     """aprobado com a data passada = vencido (não vê mais os anúncios)."""
     if c and c.get("status") == "aprobado" and c.get("expires_at") and c["expires_at"] < datetime.now(timezone.utc).isoformat():
@@ -136,6 +162,7 @@ def client_from_request(request):
     if c:
         c["status"] = effective_status(c)
         c["support"] = SUPPORT_WHATSAPP
+        c["updates_per_day"] = updates_per_day(c)
     return c
 
 
@@ -241,6 +268,7 @@ async def plans(request):
         m, pr = int(p_["meses"]), float(p_["precio"])
         full = base * m if base else None
         out.append({"meses": m, "precio": pr, "por_mes": round(pr / m, 2), "sin_descuento": full,
+                    "actualizaciones": int(p_.get("actualizaciones") or 3),
                     "descuento": int((1 - pr / full) * 100) if full and full > pr else 0, "destacado": bool(p_.get("destacado"))})
     return J({"planes": out, "promo": db.get_setting("home_promo_label", ""),
               "pagos": db.get_setting("home_payments") or HOME_SETTINGS["home_payments"], "whatsapp": SUPPORT_WHATSAPP})
@@ -268,6 +296,10 @@ async def listings(request):
     where = ["COALESCE(module,'servicos')='home'", "phone IS NOT NULL", "phone<>''", f"COALESCE(status,'nova') NOT IN ({hidden})",
              "id NOT IN (SELECT opportunity_id FROM rental_reports WHERE client_id=?)"]
     args = list(HIDDEN) + [request.state.client["id"]]
+    cut = basic_cutoff(request.state.client)
+    if cut:   # plano de 1 atualização por dia: só vê o que foi achado até o horário de corte do dia
+        where.append("discovered_at<?")
+        args.append(cut)
     ref = re.sub(r"\D", "", p.get("ref") or "")
     if ref:   # busca pelo código: mostra o anúncio mesmo que seja mais antigo
         where.append("id=?")

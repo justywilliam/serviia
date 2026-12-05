@@ -60,7 +60,7 @@ const T = {
     f2_q: "¿Cómo activo mi cuenta?",
     f2_a: "Crea tu cuenta, elige tu plan y paga con Bizum, Wise o Revolut. Escríbenos por WhatsApp para confirmar el pago y activamos tu acceso en el momento.",
     f3_q: "¿Cada cuánto hay anuncios nuevos?",
-    f3_a: "Buscamos anuncios nuevos tres veces al día, todos los días.",
+    f3_a: "Buscamos anuncios nuevos tres veces al día, todos los días. Con el plan de 1 mes recibes los nuevos una vez al día; con los planes de 2 y 3 meses, tres veces al día.",
     f4_q: "¿Todos los anuncios tienen teléfono?",
     f4_a: "Sí. Solo publicamos anuncios con el teléfono del propietario, para que puedas llamar o escribir por WhatsApp directamente.",
     f5_q: "¿Hay que pagar comisión al propietario o a SERVIA Home?",
@@ -93,10 +93,12 @@ const T = {
     inc1: "Anuncios de particulares",
     inc2: "Teléfono del propietario",
     inc3: "22 ciudades",
+    inc4_1: "Anuncios nuevos 1 vez al día",
     inc4: "Anuncios nuevos 3 veces al día",
     wa_plan: "Hola, quiero el plan de {m} de SERVIA Home ({p} €). ¿Cómo hago el pago?",
     wa_plan_reg: "Hola, soy {n} ({e}). Quiero el plan de {m} de SERVIA Home ({p} €). ¿Cómo hago el pago?",
     elige: "Elige tu plan y confirma el pago por WhatsApp:",
+    promo_dic: "Promoción de diciembre",
     soporte: "Hablar con soporte", hasta: d => `Acceso hasta ${d}`,
     venc_t: "Tu acceso ha caducado",
     venc_p: "Comprueba que tu mensualidad está al día. Si crees que es un error, contacta con nuestro soporte y lo resolvemos.",
@@ -158,7 +160,7 @@ const T = {
     f2_q: "Como ativo minha conta?",
     f2_a: "Crie sua conta, escolha seu plano e pague com Bizum, Wise ou Revolut. Fale com a gente pelo WhatsApp para confirmar o pagamento e ativamos seu acesso na hora.",
     f3_q: "Com que frequência aparecem anúncios novos?",
-    f3_a: "Buscamos anúncios novos três vezes por dia, todos os dias.",
+    f3_a: "Buscamos anúncios novos três vezes por dia, todos os dias. No plano de 1 mês você recebe os novos uma vez por dia; nos planos de 2 e 3 meses, três vezes por dia.",
     f4_q: "Todos os anúncios têm telefone?",
     f4_a: "Sim. Só publicamos anúncios com o telefone do proprietário, para você ligar ou mandar WhatsApp direto.",
     f5_q: "Tenho que pagar comissão ao proprietário ou ao SERVIA Home?",
@@ -191,10 +193,12 @@ const T = {
     inc1: "Anúncios de particulares",
     inc2: "Telefone do proprietário",
     inc3: "22 cidades",
+    inc4_1: "Anúncios novos 1 vez por dia",
     inc4: "Anúncios novos 3 vezes por dia",
     wa_plan: "Olá, quero o plano de {m} do SERVIA Home ({p} €). Como faço o pagamento?",
     wa_plan_reg: "Olá, sou {n} ({e}). Quero o plano de {m} do SERVIA Home ({p} €). Como faço o pagamento?",
     elige: "Escolha seu plano e confirme o pagamento pelo WhatsApp:",
+    promo_dic: "Promoção de dezembro",
     soporte: "Falar com o suporte", hasta: d => `Acesso até ${d}`,
     venc_t: "Seu acesso expirou",
     venc_p: "Confira se a sua mensalidade está em dia. Se isso for um engano, fale com o nosso suporte que resolvemos.",
@@ -256,7 +260,7 @@ const T = {
     f2_q: "How do I activate my account?",
     f2_a: "Create your account, choose your plan and pay with Bizum, Wise or Revolut. Message us on WhatsApp to confirm the payment and we activate your access right away.",
     f3_q: "How often are there new listings?",
-    f3_a: "We look for new listings three times a day, every day.",
+    f3_a: "We look for new listings three times a day, every day. On the 1-month plan you get new listings once a day; on the 2- and 3-month plans, three times a day.",
     f4_q: "Do all listings have a phone number?",
     f4_a: "Yes. We only publish listings with the owner's phone, so you can call or WhatsApp them directly.",
     f5_q: "Do I pay a commission to the owner or to SERVIA Home?",
@@ -289,10 +293,12 @@ const T = {
     inc1: "Private landlord listings",
     inc2: "Owner's phone number",
     inc3: "22 cities",
+    inc4_1: "New listings once a day",
     inc4: "New listings 3 times a day",
     wa_plan: "Hi, I want the {m} SERVIA Home plan ({p} €). How do I pay?",
     wa_plan_reg: "Hi, I'm {n} ({e}). I want the {m} SERVIA Home plan ({p} €). How do I pay?",
     elige: "Choose your plan and confirm your payment on WhatsApp:",
+    promo_dic: "December offer",
     soporte: "Contact support", hasta: d => `Access until ${d}`,
     venc_t: "Your access has expired",
     venc_p: "Please check that your monthly payment is up to date. If you think this is a mistake, contact our support team.",
@@ -327,9 +333,16 @@ function planMsg(p) {
             : t("wa_plan").replace("{m}", m).replace("{p}", eur(p.precio));
 }
 async function loadPlans() { if (!PLANES) PLANES = (await api("/planes")).d; return PLANES; }
+// texto do depoimento no idioma escolhido (cai para o espanhol se faltar)
+const tr = v => (v && typeof v === "object") ? (v[LANG] || v.es || "") : (v || "");
+function renderQuotes() {
+  $("#opiniones").classList.toggle("hidden", !OPINIONES.length);
+  $("#quotes").innerHTML = OPINIONES.map(o => `<div class="quote"><div class="stars">★★★★★</div><p>“${esc(tr(o.texto))}”</p>
+    <div class="q-who"><span class="q-flag">${FLAGS[o.codigo] || ""}</span><div><div class="who">${esc(o.nombre)}</div><div class="where">${esc(tr(o.pais))}</div></div></div></div>`).join("");
+}
 function renderPlans() {
   if (!PLANES) return;
-  $("#promo").textContent = PLANES.promo || ""; $("#promo").classList.toggle("hidden", !PLANES.promo);
+  $("#promo").textContent = PLANES.promo === "Promoción de diciembre" ? t("promo_dic") : (PLANES.promo || ""); $("#promo").classList.toggle("hidden", !PLANES.promo);
   $("#plans").innerHTML = PLANES.planes.map(p => `<div class="plan ${p.destacado ? "top" : ""}">
     ${p.destacado ? `<div class="tag-top">${esc(t("mas_elegido"))}</div>` : ""}
     <h3>${esc(MESES[LANG](p.meses))}</h3>
@@ -337,7 +350,7 @@ function renderPlans() {
     <div class="pr">${eur(p.precio)}<small> €</small></div>
     <div class="pm">${p.meses > 1 ? esc(t("por_mes").replace("{p}", eur(p.por_mes))) : "&nbsp;"}</div>
     <div class="save ${p.descuento ? "" : "none"}">${p.descuento ? esc(t("ahorras").replace("{d}", p.descuento)) : ""}</div>
-    <ul><li>${esc(t("inc1"))}</li><li>${esc(t("inc2"))}</li><li>${esc(t("inc3"))}</li><li>${esc(t("inc4"))}</li></ul>
+    <ul><li>${esc(t("inc1"))}</li><li>${esc(t("inc2"))}</li><li>${esc(t("inc3"))}</li><li>${esc(t(p.actualizaciones === 1 ? "inc4_1" : "inc4"))}</li></ul>
     <a class="btn primary" target="_blank" rel="noopener" href="${waLink(planMsg(p))}">${esc(t("quiero"))}</a></div>`).join("");
   $("#payMethods").innerHTML = (PLANES.pagos || []).map(x => `<span>${esc(x)}</span>`).join("");
   // tela "em revisão": escolhe o plano e já abre o WhatsApp
@@ -365,6 +378,7 @@ function applyLang() {
   if (ME && ME.status !== "aprobado") renderState();
   waTexts();
   renderPlans();
+  renderQuotes();
 }
 $$(".flag").forEach(b => b.onclick = () => { LANG = b.dataset.lang; try { localStorage.setItem("sh_lang", LANG); } catch {} applyLang(); });
 
@@ -382,9 +396,7 @@ async function renderLanding() {
   renderFootCities();
   $("#cityChips").innerHTML = cityGroups().map(g => `<div class="cg"><b>${esc(g.name)}</b>${g.pueblos.length ? `<small>${g.pueblos.map(esc).join(" · ")}</small>` : ""}</div>`).join("");
   try { OPINIONES = (await api("/opiniones" + (new URLSearchParams(location.search).get("preview") === "1" ? "?preview=1" : ""))).d.items || []; } catch { OPINIONES = []; }
-  $("#opiniones").classList.toggle("hidden", !OPINIONES.length);
-  $("#quotes").innerHTML = OPINIONES.map(o => `<div class="quote"><div class="stars">★★★★★</div><p>“${esc(o.texto)}”</p>
-    <div class="q-who"><span class="q-flag">${FLAGS[o.codigo] || ""}</span><div><div class="who">${esc(o.nombre)}</div><div class="where">${esc(o.pais || "")}</div></div></div></div>`).join("");
+  renderQuotes();
 }
 // cidade principal + os pueblos da mesma província ("Madrid: Móstoles · Getafe ...")
 function cityGroups() {
