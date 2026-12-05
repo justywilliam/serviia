@@ -11,7 +11,7 @@ const T = {
     perk1: "Solo anuncios de particulares, sin agencias", perk2: "Teléfono del propietario en cada anuncio",
     perk3: "Habitaciones, estudios y pisos, actualizados cada día", perk4: "22 ciudades de España",
     entrar: "Entrar", crear: "Crear cuenta", email: "Correo electrónico", pass: "Contraseña", pass2: "Repite la contraseña",
-    nombre: "Nombre completo", tel: "Teléfono",
+    nombre: "Nombre completo", tel: "Teléfono / WhatsApp", tel_hint: "Tu WhatsApp, de cualquier país.", otro_pais: "🌍 Otro (escribe +código)",
     r_min8: "Mínimo 8 caracteres", r_mayus: "Una letra mayúscula", r_minus: "Una letra minúscula", r_numero: "Un número", r_simbolo: "Un símbolo (!@#$…)",
     pend_t: "Tu cuenta está en revisión",
     pend_p: "Hemos recibido tu registro. En cuanto confirmemos el pago, activaremos tu acceso y podrás ver todos los anuncios.",
@@ -120,7 +120,7 @@ const T = {
     perk1: "Só anúncios de particulares, sem imobiliárias", perk2: "Telefone do proprietário em cada anúncio",
     perk3: "Quartos, estúdios e apartamentos, atualizados todo dia", perk4: "22 cidades da Espanha",
     entrar: "Entrar", crear: "Criar conta", email: "E-mail", pass: "Senha", pass2: "Repita a senha",
-    nombre: "Nome completo", tel: "Telefone",
+    nombre: "Nome completo", tel: "Telefone / WhatsApp", tel_hint: "Seu WhatsApp, de qualquer país.", otro_pais: "🌍 Outro (escreva +código)",
     r_min8: "Mínimo 8 caracteres", r_mayus: "Uma letra maiúscula", r_minus: "Uma letra minúscula", r_numero: "Um número", r_simbolo: "Um símbolo (!@#$…)",
     pend_t: "Sua conta está em análise",
     pend_p: "Recebemos seu cadastro. Assim que confirmarmos o pagamento, liberamos seu acesso e você verá todos os anúncios.",
@@ -229,7 +229,7 @@ const T = {
     perk1: "Private landlords only, no agencies", perk2: "Owner's phone number on every listing",
     perk3: "Rooms, studios and flats, updated every day", perk4: "22 cities across Spain",
     entrar: "Log in", crear: "Sign up", email: "Email", pass: "Password", pass2: "Repeat password",
-    nombre: "Full name", tel: "Phone",
+    nombre: "Full name", tel: "Phone / WhatsApp", tel_hint: "Your WhatsApp, from any country.", otro_pais: "🌍 Other (type +code)",
     r_min8: "At least 8 characters", r_mayus: "One uppercase letter", r_minus: "One lowercase letter", r_numero: "One number", r_simbolo: "One symbol (!@#$…)",
     pend_t: "Your account is under review",
     pend_p: "We've received your sign-up. As soon as we confirm your payment, we'll activate your access and you'll see every listing.",
@@ -491,6 +491,15 @@ function pwProblems(pw) {
   return p;
 }
 $("#fReg [name=password]").oninput = e => { const p = pwProblems(e.target.value); $$("#rules li").forEach(li => li.classList.toggle("ok", !p.includes(li.dataset.r))); };
+// junta o código do país com o número (se a pessoa já escreveu "+código", vale o que ela escreveu)
+function fullTel(cc, n) {
+  n = (n || "").trim();
+  if (n.startsWith("+") || n.startsWith("00")) return n.replace(/^00/, "+");
+  n = n.replace(/\D/g, "");
+  if (cc && cc !== "+34" && cc !== "+351") n = n.replace(/^0+/, "");
+  return (cc || "+") + n;
+}
+$("#fPais").onchange = e => { $("#fReg [name=telefono]").placeholder = e.target.value ? "600 000 000" : "+00 000 000 000"; };
 $("#fReg").onsubmit = async e => {
   e.preventDefault();
   const f = new FormData(e.target);
@@ -498,7 +507,7 @@ $("#fReg").onsubmit = async e => {
   if ((f.get("nombre") || "").trim().split(/\s+/).length < 2) return err.textContent = t("e_nombre");
   if (pwProblems(f.get("password")).length) return err.textContent = t("e_pass");
   if (f.get("password") !== f.get("password2")) return err.textContent = t("e_pass2");
-  const r = await api("/register", {method: "POST", body: {nombre: f.get("nombre"), telefono: f.get("telefono"), email: f.get("email"), password: f.get("password")}});
+  const r = await api("/register", {method: "POST", body: {nombre: f.get("nombre"), telefono: fullTel(f.get("pais"), f.get("telefono")), email: f.get("email"), password: f.get("password")}});
   if (!r.ok) {
     const fl = r.d.fields || {};
     err.textContent = t(ERR[r.d.error] || (fl.nombre ? "e_nombre" : fl.email ? "e_email" : fl.telefono ? "e_tel" : fl.password ? "e_pass" : "e_gen"));

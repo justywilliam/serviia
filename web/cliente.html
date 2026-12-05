@@ -57,7 +57,19 @@
       </form>
       <form id="fReg" class="form hidden" autocomplete="on">
         <label><span data-i18n="nombre">Nombre completo</span><input name="nombre" autocomplete="name" required></label>
-        <label><span data-i18n="tel">Teléfono</span><input name="telefono" type="tel" autocomplete="tel" placeholder="+34 600 000 000" required></label>
+        <label><span data-i18n="tel">Teléfono / WhatsApp</span>
+          <div class="tel-row"><select name="pais" id="fPais" aria-label="País">
+            <option value="+34">🇪🇸 +34</option><option value="+55">🇧🇷 +55</option><option value="+351">🇵🇹 +351</option>
+            <option value="+212">🇲🇦 +212</option><option value="+213">🇩🇿 +213</option><option value="+57">🇨🇴 +57</option>
+            <option value="+58">🇻🇪 +58</option><option value="+54">🇦🇷 +54</option><option value="+593">🇪🇨 +593</option>
+            <option value="+51">🇵🇪 +51</option><option value="+52">🇲🇽 +52</option><option value="+56">🇨🇱 +56</option>
+            <option value="+595">🇵🇾 +595</option><option value="+598">🇺🇾 +598</option><option value="+591">🇧🇴 +591</option>
+            <option value="+53">🇨🇺 +53</option><option value="+1">🇩🇴 +1</option><option value="+33">🇫🇷 +33</option>
+            <option value="+39">🇮🇹 +39</option><option value="+44">🇬🇧 +44</option><option value="+49">🇩🇪 +49</option>
+            <option value="+40">🇷🇴 +40</option><option value="+380">🇺🇦 +380</option><option value="+1">🇺🇸 +1</option>
+            <option value="" data-i18n="otro_pais">🌍 Otro</option>
+          </select><input name="telefono" type="tel" autocomplete="tel-national" placeholder="600 000 000" required></div>
+          <small class="hint" data-i18n="tel_hint">Tu WhatsApp, de cualquier país.</small></label>
         <label><span data-i18n="email">Correo electrónico</span><input name="email" type="email" autocomplete="email" required></label>
         <label><span data-i18n="pass">Contraseña</span><input name="password" type="password" autocomplete="new-password" required></label>
         <ul class="rules" id="rules">

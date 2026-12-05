@@ -334,3 +334,10 @@ details p { color: var(--muted); margin: 10px 0 0; }
 @media (max-width: 899px) {
   .ph-empty { aspect-ratio: auto; height: 64px; font-size: 28px; }
 }
+
+/* cadastro: país + número */
+.tel-row { display: grid; grid-template-columns: 112px 1fr; gap: 8px; }
+.tel-row select { border: 1px solid var(--line); border-radius: 11px; padding: 12px 8px; background: #fbfcfd; font-size: 15px; }
+.form .hint { font-weight: 400; color: var(--muted); font-size: 12.5px; }
+.tel-row > * { min-width: 0; width: 100%; }
+.tel-row { grid-template-columns: 104px minmax(0, 1fr); }
