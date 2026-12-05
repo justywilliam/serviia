@@ -1073,7 +1073,8 @@ async def ext_ingest(request):
                "status='funcionando', items_total=items_total+? WHERE id=?",
                (db.now_iso(), db.now_iso(), st["new"], src["id"]))
     db.insert("extension_events", {"api_key_id": request.state.key["id"], "at": db.now_iso(), "kind": "ingest",
-                                   "detail": json.dumps({k: v for k, v in st.items() if k != "new_ids"})})
+                                   "detail": json.dumps({**{k: v for k, v in st.items() if k != "new_ids"}, "host": host,
+                                                         "com_foto": sum(1 for it in items if it.get("images"))})})
     st.pop("new_ids", None)
     return J(st)
 

@@ -12,6 +12,7 @@ MEDIA = config.BASE_DIR / "data" / "media"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/131.0 Safari/537.36")
 MAX_BYTES = 4 * 1024 * 1024
+_LAST_ERR = [""]
 
 
 def pick(urls, n=2):
@@ -27,6 +28,7 @@ def _download(url, dest):
         r = requests.get(url, headers={"User-Agent": UA, "Referer": url.split("/", 3)[0] + "//" + url.split("/")[2] + "/"},
                          timeout=12, stream=True)
         if r.status_code != 200 or not (r.headers.get("content-type") or "").startswith("image"):
+            _LAST_ERR[0] = f"{r.status_code} {r.headers.get('content-type')}"
             return False
         data = b""
         for chunk in r.iter_content(65536):
@@ -37,7 +39,8 @@ def _download(url, dest):
             return False
         dest.write_bytes(data)
         return True
-    except Exception:
+    except Exception as e:
+        _LAST_ERR[0] = str(e)[:100]
         return False
 
 
@@ -50,6 +53,8 @@ def _work(oid, urls):
         if _download(u, MEDIA / name):
             saved.append(f"/media/{name}")
     db.update("opportunities", oid, {"images": saved})
+    if urls and not saved:
+        db.log("warn", "fotos", f"Não consegui baixar as fotos do anúncio {oid} ({_LAST_ERR[0]}): {urls[0][:120]}")
 
 
 def save_images(oid, urls, wait=False):
