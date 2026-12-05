@@ -74,7 +74,7 @@ input, select { font: inherit; color: var(--ink); }
 .hero p { margin: 0; color: #bfeee6; font-size: 17px; }
 .filters { max-width: 1240px; margin: -40px auto 0; padding: 0 20px; position: relative; }
 .filters-in { background: #fff; border-radius: var(--radius); box-shadow: 0 10px 30px rgba(11, 47, 74, .12); border: 1px solid var(--line);
-  padding: 18px; display: grid; grid-template-columns: 240px 170px 210px 1fr; gap: 14px; align-items: end; }
+  padding: 18px; display: grid; grid-template-columns: 230px 160px 200px 1fr 130px; gap: 14px; align-items: end; }
 .filters label { display: grid; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
 .filters select, .filters input { border: 1px solid var(--line); border-radius: 11px; padding: 10px 12px; background: #fbfcfd; text-transform: none; letter-spacing: 0; font-weight: 500; width: 100%; }
 .f-types { display: flex; flex-wrap: wrap; gap: 6px; grid-column: 1 / -1; order: -1; padding-bottom: 4px; border-bottom: 1px solid var(--line); margin-bottom: 2px; padding-bottom: 14px; }
@@ -115,7 +115,11 @@ input, select { font: inherit; color: var(--ink); }
 .cb:hover { filter: brightness(1.1); }
 .empty { grid-column: 1 / -1; text-align: center; padding: 60px 20px; color: var(--muted); background: #fff; border: 1px dashed var(--line); border-radius: var(--radius); }
 .pager { display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: 26px; }
-.foot { border-top: 1px solid var(--line); background: #fff; padding: 16px 20px; display: flex; gap: 12px; justify-content: center; font-size: 13px; flex-wrap: wrap; }
+.foot { border-top: 1px solid var(--line); background: #fff; padding: 22px 20px 18px; font-size: 13px; }
+.foot-line { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.foot-cities { max-width: 1140px; margin: 0 auto 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 18px; font-size: 12px; color: var(--muted); }
+.foot-cities b { display: block; color: var(--navy); font-size: 12.5px; }
+.foot-cities:empty { display: none; }
 .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--navy); color: #fff; padding: 11px 18px; border-radius: 12px; box-shadow: var(--shadow); z-index: 50; }
 
 @media (max-width: 1100px) {
@@ -192,4 +196,60 @@ details p { color: var(--muted); margin: 10px 0 0; }
   .sec h2 { font-size: 24px; }
   .wa-float span { display: none; }
   .wa-float { padding: 13px; }
+}
+
+/* cidades agrupadas (cidade principal + pueblos) */
+.city-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+.cg { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; box-shadow: var(--shadow); }
+.cg b { display: flex; align-items: center; gap: 8px; color: var(--navy); font-size: 16px; }
+.cg b::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--teal); }
+.cg small { display: block; margin-top: 6px; color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+
+/* referência e aviso de alugado */
+.ref { font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: .02em; margin-left: 6px; }
+.rented { align-self: flex-end; background: none; border: 0; color: #98a4b1; font-size: 12px; padding: 2px 0; text-decoration: underline; text-underline-offset: 2px; }
+.rented:hover { color: var(--muted); }
+.dlg { position: fixed; inset: 0; background: rgba(11, 30, 48, .55); display: grid; place-items: center; z-index: 60; padding: 16px; }
+.dlg-card { background: #fff; border-radius: 18px; max-width: 420px; width: 100%; padding: 24px; box-shadow: 0 20px 50px rgba(0, 0, 0, .25); }
+.dlg-card h3 { margin: 0 0 8px; color: var(--navy); font-size: 19px; }
+.dlg-card p { margin: 0 0 20px; color: var(--muted); }
+.dlg-btns { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+
+/* celular */
+@media (max-width: 640px) {
+  body { font-size: 15px; }
+  .bar-in { padding: 8px 12px; gap: 8px; }
+  .brand img { height: 36px; }
+  .bar-right { gap: 10px; }
+  .me { gap: 8px; }
+  .until { display: none; }
+  .auth-in { padding: 22px 14px 30px; }
+  .pitch h1 { font-size: 27px; }
+  .pitch .lead { font-size: 16.5px; margin-bottom: 18px; }
+  .perks li { font-size: 15px; }
+  .auth-card { padding: 18px; }
+  .form input { font-size: 16px; }        /* evita zoom automático no iPhone */
+  .filters input, .filters select { font-size: 16px; }
+  .hero-in { padding: 20px 14px 52px; }
+  .hero p { font-size: 15px; }
+  .filters { padding: 0 12px; }
+  .filters-in { padding: 14px; gap: 12px; grid-template-columns: 1fr 1fr; }
+  .f-city, .f-q { grid-column: 1 / -1; }
+  .f-types { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; margin: 0 -14px; padding: 0 14px 12px; }
+  .f-types::-webkit-scrollbar { display: none; }
+  .results { padding: 20px 12px 90px; }
+  .ad { padding: 16px; }
+  .price .v { font-size: 21px; }
+  .contact { flex-direction: column; align-items: stretch; }
+  .cbtns { display: grid; grid-template-columns: 1fr 1fr; }
+  .cb { text-align: center; padding: 12px; font-size: 14.5px; }
+  .pend-card { padding: 26px 18px; }
+  .pend-btns .btn { width: 100%; }
+  .dlg-btns .btn { flex: 1; }
+  .city-groups { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .cg { padding: 12px; }
+  .cg b { font-size: 14.5px; }
+  .foot-cities { grid-template-columns: 1fr 1fr; }
+  .foot { padding-bottom: 84px; }
+  body.in-app .wa-float { display: none; }   /* no celular, dentro dos anúncios, não cobre o WhatsApp do proprietário */
 }

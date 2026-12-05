@@ -17,6 +17,8 @@ if (SH) {
   $("#onlyHome").textContent = "▶ Fazer uma rodada agora";
   $("#onlyHome").title = "O robô lê agora todos os portais e grupos (fora dos horários 9h/15h/20h)";
   $("#clearNoPhone").classList.add("hidden");
+  $(".toolbar").insertAdjacentHTML("beforeend", `<input id="fref" placeholder="Ref. (ex.: 11815)" style="width:150px" inputmode="numeric">
+    <label class="chk"><input type="checkbox" id="farch"> Arquivados / alugados</label>`);
 }
 let SUMMARY = null;
 
@@ -118,7 +120,8 @@ async function showList() {
 
 async function loadGrid() {
   const d = await api("/opportunities?" + new URLSearchParams(clean({module: "home", size: 24, page: F.page, order: F.order, freshness: F.freshness,
-    category: F.category, city: F.city, term: F.term, q: F.q, price_min: F.price_min, price_max: F.price_max, only_phone: F.only_phone})));
+    category: F.category, city: F.city, term: F.term, q: F.q, price_min: F.price_min, price_max: F.price_max, only_phone: F.only_phone,
+    ref: F.ref, archived: F.archived, ...(F.ref || F.archived ? {freshness: ""} : {})})));
   $("#count").textContent = `${d.total} anúncio${d.total === 1 ? "" : "s"}`;
   $("#grid").innerHTML = d.items.map(card).join("") ||
     `<div class="empty"><div style="font-size:30px">🏠</div><b>Nenhum anúncio aqui ainda</b><br>Deixe o robô rodando: os anúncios aparecem conforme os grupos e portais são lidos.</div>`;
@@ -139,7 +142,7 @@ function card(o) {
       <div>
         <div class="badges"><span class="b ${kind}">${SECTOR_ICON[o.category_slug] || ""} ${esc(SHORT[o.category_slug] || "Aluguel")}</span>
           ${o.rental_term === "temporada" ? `<span class="b temp">Temporada</span>` : ""}${o.seen ? "" : `<span class="b novo">Novo</span>`}</div>
-        <div class="c-where">📍 ${esc(o.location_name || cityOf(o.location_name))}${o.location_name && cityOf(o.location_name) !== o.location_name ? `, ${cityOf(o.location_name)}` : ""}</div>
+        <div class="c-where">📍 ${esc(o.location_name || cityOf(o.location_name))}${o.ref ? ` <span class="muted" style="font-weight:600;font-size:12px">· Ref. ${o.ref}</span>` : ""}${o.location_name && cityOf(o.location_name) !== o.location_name ? `, ${cityOf(o.location_name)}` : ""}</div>
         <div class="c-meta">🕒 publicado ${ago(o.published_at || o.discovered_at)}${o.rooms && kind !== "quarto" ? ` · ${o.rooms} quarto${o.rooms > 1 ? "s" : ""}` : ""}${o.rooms && kind === "quarto" ? ` · piso de ${o.rooms} quartos` : ""}</div>
       </div>
       <div class="price">${o.price ? `<div class="v">${o.price.toLocaleString("es-ES")} €</div><div class="u">${o.rental_term === "temporada" ? "por mês · temporada" : "por mês"}</div>` : `<div class="none">preço<br>não informado</div>`}</div>
@@ -154,6 +157,8 @@ function card(o) {
               : `<span class="nophone">Sem telefone no anúncio — contato pelo perfil</span>`}
         ${!SH && o.author_url ? `<a class="cb" target="_blank" rel="noopener" href="${esc(o.author_url)}">👤 Perfil</a>` : ""}
         ${!SH && o.url && o.url.startsWith("http") && !o.url.includes("web.whatsapp.com") ? `<a class="cb" target="_blank" rel="noopener" href="${esc(o.url)}">🔗 Ver anúncio</a>` : ""}
+        ${SH ? (["arquivada", "alugada", "alugada_auto"].includes(o.status) ? `<button class="cb" data-st="nova" data-id="${o.id}" title="Volta a aparecer para os clientes">↩ Voltar ao site</button>`
+              : `<button class="cb" data-st="arquivada" data-id="${o.id}" title="Tira o anúncio do site (fica guardado)">🗄 Arquivar</button>`) : ""}
         <button class="cb bad" data-bad="${o.id}" title="Não é anúncio de aluguel — o robô aprende e barra parecidos">👎</button>
       </div>
     </div>
@@ -161,6 +166,9 @@ function card(o) {
 }
 
 $("#grid").onclick = async e => {
+  const sb = e.target.closest("[data-st]");
+  if (sb) { await api(`/home/opp/${sb.dataset.id}/status`, {method: "POST", body: {status: sb.dataset.st, clear_reports: sb.dataset.st === "nova"}});
+    toast(sb.dataset.st === "arquivada" ? "Arquivado: saiu do site" : "Voltou ao site"); loadGrid(); return; }
   const m = e.target.dataset.more;
   if (m) { const t = $("#t" + m); t.classList.toggle("open"); e.target.textContent = t.classList.contains("open") ? "Mostrar menos ▴" : "Ver texto completo ▾"; }
   const b = e.target.dataset.bad;
@@ -172,6 +180,10 @@ $("#fmin").onchange = () => { F.price_min = $("#fmin").value; F.page = 1; loadGr
 $("#fmax").onchange = () => { F.price_max = $("#fmax").value; F.page = 1; loadGrid(); };
 $("#ffresh").onchange = () => { F.freshness = $("#ffresh").value; F.page = 1; showList(); };
 $("#ford").onchange = () => { F.order = $("#ford").value; F.page = 1; loadGrid(); };
+if (SH) {
+  $("#fref").oninput = () => { clearTimeout(deb); deb = setTimeout(() => { F.ref = $("#fref").value.replace(/\D/g, ""); F.page = 1; loadGrid(); }, 350); };
+  $("#farch").onchange = () => { F.archived = $("#farch").checked ? "1" : ""; F.page = 1; loadGrid(); };
+}
 $("#fphone").onchange = () => { F.only_phone = $("#fphone").checked ? "1" : ""; F.page = 1; loadGrid(); };
 
 /* ---------- fontes ---------- */

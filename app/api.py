@@ -233,6 +233,15 @@ def _opp_filters(p):
     if p.get("city"):
         where.append("location_name=?")
         args.append(p["city"])
+    if p.get("module") == "home":
+        if p.get("ref"):
+            import re as _re
+            where.append("id=?")
+            args.append(int(_re.sub(r"\D", "", p["ref"]) or 0) - 11000)
+        elif p.get("archived") == "1":
+            where.append("status IN ('arquivada','alugada','alugada_auto')")
+        elif not p.get("status"):
+            where.append("COALESCE(status,'nova') NOT IN ('arquivada','alugada','alugada_auto')")
     if p.get("term"):
         where.append("COALESCE(rental_term,'longa')=?")
         args.append(p["term"])
@@ -281,7 +290,7 @@ async def opportunities(request):
     page = max(1, int(p.get("page") or 1))
     order = ORDERS.get(p.get("order"), ORDERS["recentes"])
     total = db.scalar(f"SELECT COUNT(*) AS n FROM opportunities WHERE {where}", args)
-    rows = db.query(f"SELECT id, category_slug, subcategory_slug, service_label, intent, intent_conf, urgency, title, "
+    rows = db.query(f"SELECT id, id + 11000 AS ref, category_slug, subcategory_slug, service_label, intent, intent_conf, urgency, title, "
                     f"SUBSTR(text,1,1200) AS text, author_name, author_url, phone, platform, url, location_name, published_at, price, rooms, rental_term, source_label, "
                     f"date_certainty, discovered_at, score, status, seen, duplicates_count, language "
                     f"FROM opportunities WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",

@@ -25,7 +25,16 @@ SCHEMA = [
       status TEXT DEFAULT 'pendiente', notes TEXT, created_at TEXT, approved_at TEXT, last_login TEXT)""",
     """CREATE TABLE IF NOT EXISTS client_sessions (
       id {PK}, token_hash TEXT UNIQUE NOT NULL, client_id BIGINT NOT NULL, created_at TEXT, expires_at TEXT)""",
+    # aviso do cliente: "este imóvel já foi alugado" (1 por cliente por anúncio)
+    """CREATE TABLE IF NOT EXISTS rental_reports (
+      id {PK}, opportunity_id BIGINT NOT NULL, client_id BIGINT NOT NULL, at TEXT, UNIQUE(opportunity_id, client_id))""",
 ]
+REF_BASE = 11000          # código que o cliente vê: Ref. 11000 + id
+HIDDEN = ("arquivada", "alugada", "alugada_auto")   # anúncios que o cliente não vê mais
+
+
+def ref_of(oid):
+    return REF_BASE + int(oid)
 
 
 def init_schema():
@@ -231,10 +240,18 @@ async def listings(request):
     """Anúncios para o cliente: só particulares com telefone, texto original (em espanhol), sem link."""
     from .home import city_label
     p = request.query_params
-    where = ["COALESCE(module,'servicos')='home'", "phone IS NOT NULL", "phone<>''",
-             "(published_at>=? OR (published_at IS NULL AND discovered_at>=?))"]
-    since = start_of_day_utc(int(p.get("dias") or 14) - 1).isoformat()
-    args = [since, since]
+    hidden = ",".join("?" * len(HIDDEN))
+    where = ["COALESCE(module,'servicos')='home'", "phone IS NOT NULL", "phone<>''", f"COALESCE(status,'nova') NOT IN ({hidden})",
+             "id NOT IN (SELECT opportunity_id FROM rental_reports WHERE client_id=?)"]
+    args = list(HIDDEN) + [request.state.client["id"]]
+    ref = re.sub(r"\D", "", p.get("ref") or "")
+    if ref:   # busca pelo código: mostra o anúncio mesmo que seja mais antigo
+        where.append("id=?")
+        args.append(int(ref) - REF_BASE)
+    else:
+        where.append("(published_at>=? OR (published_at IS NULL AND discovered_at>=?))")
+        since = start_of_day_utc(int(p.get("dias") or 14) - 1).isoformat()
+        args += [since, since]
     if p.get("ciudad"):
         where.append("location_name=?")
         args.append(p["ciudad"])
@@ -258,15 +275,31 @@ async def listings(request):
                     f"published_at, discovered_at FROM opportunities WHERE {w} ORDER BY {order} LIMIT ? OFFSET ?",
                     args + [size, (page - 1) * size])
     for r in rows:
+        r["ref"] = ref_of(r["id"])
         r["ciudad"] = city_label(r.pop("location_name"))
         r["text"] = re.sub(r"\n?Tel[eé]fono: [^\n]*", "", r["text"] or "").strip()
         # só o primeiro nome de quem anunciou
         r["author_name"] = (r["author_name"] or "").split(" ")[0][:30] or None
-    counts = {r["k"]: r["n"] for r in db.query(
-        "SELECT location_name AS k, COUNT(*) AS n FROM opportunities WHERE COALESCE(module,'servicos')='home' "
-        "AND phone IS NOT NULL AND phone<>'' AND (published_at>=? OR (published_at IS NULL AND discovered_at>=?)) "
-        "GROUP BY location_name", (since, since))}
-    return J({"total": total, "page": page, "size": size, "items": rows, "por_ciudad": counts})
+    return J({"total": total, "page": page, "size": size, "items": rows})
+
+
+@need_client
+async def report_rented(request):
+    """Cliente avisa que o imóvel já foi alugado. Some para ele na hora; com N avisos de clientes diferentes,
+    sai para todos (fica esperando o administrador confirmar)."""
+    oid = int(request.path_params["id"])
+    o = db.one("SELECT id, status FROM opportunities WHERE id=? AND COALESCE(module,'servicos')='home'", (oid,))
+    if not o:
+        return J({"error": "no_existe"}, 404)
+    cid = request.state.client["id"]
+    if not db.one("SELECT id FROM rental_reports WHERE opportunity_id=? AND client_id=?", (oid, cid)):
+        db.insert("rental_reports", {"opportunity_id": oid, "client_id": cid, "at": db.now_iso()})
+    n = db.scalar("SELECT COUNT(*) AS n FROM rental_reports WHERE opportunity_id=?", (oid,))
+    limit = int(db.get_setting("home_rented_threshold", 5) or 5)
+    if n >= limit and (o["status"] or "nova") not in HIDDEN:
+        db.update("opportunities", oid, {"status": "alugada_auto", "updated_at": db.now_iso()})
+        db.log("info", "clientes", f"Anúncio Ref. {ref_of(oid)} saiu do site: {n} clientes avisaram que já foi alugado")
+    return J({"ok": True, "reports": n})
 
 
 # ---------------------------------------------------------------- administrador
@@ -324,7 +357,41 @@ async def admin_item(request):
     return J({"ok": True})
 
 
+async def admin_reports(request):
+    """Anúncios com avisos de 'já alugado' (e os que saíram sozinhos), para o administrador decidir."""
+    if not _admin(request):
+        return J({"error": "sem permissão"}, 403)
+    from .home import city_label
+    rows = db.query("SELECT o.id, o.category_slug, o.location_name, o.price, o.phone, o.status, SUBSTR(o.text,1,300) AS text, "
+                    "COUNT(r.id) AS reports, MAX(r.at) AS last_at FROM opportunities o JOIN rental_reports r ON r.opportunity_id=o.id "
+                    "GROUP BY o.id, o.category_slug, o.location_name, o.price, o.phone, o.status, o.text ORDER BY reports DESC, last_at DESC")
+    for r in rows:
+        r["ref"] = ref_of(r["id"])
+        r["ciudad"] = city_label(r["location_name"])
+    return J({"items": rows, "threshold": int(db.get_setting("home_rented_threshold", 5) or 5)})
+
+
+async def admin_opp_status(request):
+    """Arquivar / confirmar alugado / devolver ao site."""
+    u = _admin(request)
+    if not u:
+        return J({"error": "sem permissão"}, 403)
+    oid = int(request.path_params["id"])
+    b = await body(request)
+    st = b.get("status")
+    if st not in ("arquivada", "alugada", "nova"):
+        return J({"error": "status inválido"}, 400)
+    db.update("opportunities", oid, {"status": st, "updated_at": db.now_iso()})
+    if st == "nova" and b.get("clear_reports"):
+        db.execute("DELETE FROM rental_reports WHERE opportunity_id=?", (oid,))
+    db.log("info", "home", f"Anúncio Ref. {ref_of(oid)} → {st} por {u['username']}")
+    return J({"ok": True})
+
+
 routes = [
+    Route("/api/c/anuncios/{id:int}/alquilado", report_rented, methods=["POST"]),
+    Route("/api/home/reports", admin_reports),
+    Route("/api/home/opp/{id:int}/status", admin_opp_status, methods=["POST"]),
     Route("/api/c/register", register, methods=["POST"]),
     Route("/api/c/login", login, methods=["POST"]),
     Route("/api/c/logout", logout, methods=["POST"]),

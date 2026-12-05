@@ -60,7 +60,8 @@ async function setupMode() {
   $$('#nav a[data-v="opps"], #nav a[data-v="discovery"], #nav a[data-v="categories"], #nav a[data-v="locations"]').forEach(a => a.remove());
   const auto = $('#nav a[data-v="automation"]'); if (auto) auto.textContent = "Grupos do Facebook";
   const homeLink = $('#nav a[href="/home"]'); if (homeLink) { homeLink.href = "/admin/anuncios"; homeLink.textContent = "🏠 Anúncios encontrados →"; }
-  $('#nav a[data-v="dashboard"]').insertAdjacentHTML("afterend", `<a data-v="clientes">Clientes <span id="pendBadge" class="pill"></span></a>`);
+  $('#nav a[data-v="dashboard"]').insertAdjacentHTML("afterend", `<a data-v="clientes">Clientes <span id="pendBadge" class="pill"></span></a>
+    <a data-v="alugados">Avisos de alugado <span id="rentBadge" class="pill"></span></a>`);
   $('#nav').insertAdjacentHTML("beforeend", `<a href="/" target="_blank" style="font-weight:600">👤 Painel do cliente ↗</a>`);
 }
 async function boot() {
@@ -79,6 +80,7 @@ async function refreshBadge() {
     $("#engineBadge").innerHTML = `${st}<br><span class="muted">${s.phase === "carga_inicial" ? "Carga inicial (3 dias)" : "Modo contínuo"}</span>`;
     if (IS_HOME()) {
       const cl = (await api("/clients")).items; $("#pendBadge").textContent = cl.filter(c => c.status === "pendiente").length || "";
+      const rp = (await api("/home/reports")).items; $("#rentBadge").textContent = rp.filter(r => !["arquivada", "alugada"].includes(r.status)).length || "";
       $("#engineBadge").innerHTML = `${st}<br><span class="muted">${s.next_slot ? "Próxima rodada: " + fmt(s.next_slot) : ""}</span>`;
     } else { const o = await api("/opportunities?unseen=1&size=1"); $("#unseenBadge").textContent = o.total || ""; }
   } catch {}
@@ -480,7 +482,7 @@ const HOME_LABELS = {
   home_schedule: "Horários das rodadas (Espanha), ex.: [\"09:00\",\"15:00\",\"20:00\"]", schedule_enabled: "Rodadas automáticas nos horários ligadas",
   home_days: "1ª rodada: buscar anúncios dos últimos (dias)", home_known_stop: "Parar a lista depois de N anúncios já conhecidos seguidos",
   home_max_details: "Máximo de anúncios abertos por página (clique no telefone)", home_page_scroll_rounds: "Rolagens por página de portal",
-  home_require_phone: "Só aceitar anúncio com telefone", client_default_months: "Aprovação de cliente: meses de acesso (padrão)", home_only_private: "Só particulares (sem imobiliárias)",
+  home_rented_threshold: "Avisos de \"já alugado\" para o anúncio sair sozinho", home_require_phone: "Só aceitar anúncio com telefone", client_default_months: "Aprovação de cliente: meses de acesso (padrão)", home_only_private: "Só particulares (sem imobiliárias)",
   extension_delay_seconds: "Pausa entre ações [mín, máx] (s)", dedup_similarity: "Similaridade para duplicata (0-1)",
   dedup_window_days: "Janela de deduplicação (dias)", retention_days: "Retenção de dados (dias)", extension_max_rounds_deep: "Facebook: limite de rolagens (1ª leitura)",
   extension_max_rounds_today: "Facebook: limite de rolagens (leituras seguintes)",
@@ -579,6 +581,28 @@ VIEWS.clientes = async () => {
     else if (d.dl && confirm("Excluir este cliente? Não dá para desfazer.")) await api(`/clients/${d.dl}`, {method: "DELETE"});
     else return;
     VIEWS.clientes(); refreshBadge();
+  };
+};
+
+/* ------------------------------------------------------------ SERVIA Home: avisos de "já alugado" */
+const OPP_ST = {alugada_auto: ["Saiu sozinho (aguardando você)", "warn"], alugada: ["Alugado (confirmado)", "bad"], arquivada: ["Arquivado", ""], nova: ["No site", "ok"]};
+VIEWS.alugados = async () => {
+  const d = await api("/home/reports");
+  view.innerHTML = `<div class="head"><div><h1>Avisos de alugado</h1><p class="muted">Clientes que ligaram para o proprietário e avisaram que o imóvel já foi alugado.
+    Cada cliente conta uma vez. Com <b>${d.threshold} avisos</b> o anúncio sai do site sozinho e fica aqui esperando você confirmar.</p></div></div>
+  ${table([["Ref.", r => `<b>${r.ref}</b>`], ["Cidade", r => esc(r.ciudad)], ["Preço", r => r.price ? r.price + " €" : "—"], ["Telefone", r => esc(r.phone || "")],
+    ["Anúncio", r => `<span class="muted">${esc((r.text || "").slice(0, 140))}…</span>`], ["Avisos", r => `<b>${r.reports}</b> / ${d.threshold}`],
+    ["Último aviso", r => fmt(r.last_at)], ["Situação", r => tag(...(OPP_ST[r.status] || OPP_ST.nova))],
+    ["", r => `${r.status !== "alugada" ? `<button class="btn sm danger" data-st="alugada" data-id="${r.id}">Confirmar alugado</button>` : ""}
+      ${r.status !== "arquivada" ? `<button class="btn sm" data-st="arquivada" data-id="${r.id}">Arquivar</button>` : ""}
+      ${r.status && r.status !== "nova" ? `<button class="btn sm" data-st="nova" data-id="${r.id}">Voltar ao site</button>` : ""}`]], d.items,
+    "Nenhum aviso ainda. Quando um cliente clicar em \"¿Ya está alquilado?\" no anúncio, ele aparece aqui.")}`;
+  view.onclick = async e => {
+    const b = e.target.closest("[data-st]"); if (!b) return;
+    const msg = {alugada: "Confirmar que foi alugado? O anúncio sai do site.", arquivada: "Arquivar este anúncio? Ele sai do site.", nova: "Voltar este anúncio ao site? Os avisos são zerados."}[b.dataset.st];
+    if (!confirm(msg)) return;
+    await api(`/home/opp/${b.dataset.id}/status`, {method: "POST", body: {status: b.dataset.st, clear_reports: b.dataset.st === "nova"}});
+    toast("Feito"); VIEWS.alugados(); refreshBadge();
   };
 };
 

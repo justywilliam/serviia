@@ -71,6 +71,16 @@ const T = {
     activar_wa: "Activar mi acceso por WhatsApp",
     wa_msg: "Hola, vengo de la página de SERVIA Home y quiero información para activar mi acceso.",
     wa_msg_reg: "Hola, soy {n} ({e}). Me acabo de registrar en SERVIA Home y quiero activar mi acceso.",
+    ref_l: "Referencia",
+    ref: "Ref.",
+    alq_link: "¿Ya está alquilado? Avísanos",
+    alq_t: "¿Ya está alquilado?",
+    alq_p: "Confírmalo solo si has hablado con el propietario y te ha dicho que ya está alquilado. Si no es cierto, puedes perjudicar a otra persona que está buscando casa.",
+    alq_no: "No, volver",
+    alq_si: "Sí, ya está alquilado",
+    alq_ok: "Gracias por avisar. Ya no verás este anuncio.",
+    ref_none: "No hay ningún anuncio con esa referencia.",
+    ciudades: "Ciudades",
     soporte: "Hablar con soporte", hasta: d => `Acceso hasta ${d}`,
     venc_t: "Tu acceso ha caducado",
     venc_p: "Comprueba que tu mensualidad está al día. Si crees que es un error, contacta con nuestro soporte y lo resolvemos.",
@@ -143,6 +153,16 @@ const T = {
     activar_wa: "Ativar meu acesso pelo WhatsApp",
     wa_msg: "Olá, vim da página do SERVIA Home e quero informações para ativar meu acesso.",
     wa_msg_reg: "Olá, sou {n} ({e}). Acabei de me cadastrar no SERVIA Home e quero ativar meu acesso.",
+    ref_l: "Referência",
+    ref: "Ref.",
+    alq_link: "Já foi alugado? Avise",
+    alq_t: "Já foi alugado?",
+    alq_p: "Confirme só se você falou com o proprietário e ele disse que já alugou. Se não for verdade, você pode atrapalhar outra pessoa que está procurando casa.",
+    alq_no: "Não, voltar",
+    alq_si: "Sim, já foi alugado",
+    alq_ok: "Obrigado por avisar. Você não verá mais este anúncio.",
+    ref_none: "Nenhum anúncio com essa referência.",
+    ciudades: "Cidades",
     soporte: "Falar com o suporte", hasta: d => `Acesso até ${d}`,
     venc_t: "Seu acesso expirou",
     venc_p: "Confira se a sua mensalidade está em dia. Se isso for um engano, fale com o nosso suporte que resolvemos.",
@@ -215,6 +235,16 @@ const T = {
     activar_wa: "Activate my access on WhatsApp",
     wa_msg: "Hi, I'm coming from the SERVIA Home page and I'd like information to activate my access.",
     wa_msg_reg: "Hi, I'm {n} ({e}). I just signed up on SERVIA Home and want to activate my access.",
+    ref_l: "Reference",
+    ref: "Ref.",
+    alq_link: "Already rented? Let us know",
+    alq_t: "Already rented?",
+    alq_p: "Only confirm if you spoke to the owner and they told you it's already rented. If it isn't true, you could hurt someone else who is looking for a home.",
+    alq_no: "No, go back",
+    alq_si: "Yes, it's rented",
+    alq_ok: "Thanks for letting us know. You won't see this listing again.",
+    ref_none: "No listing with that reference.",
+    ciudades: "Cities",
     soporte: "Contact support", hasta: d => `Access until ${d}`,
     venc_t: "Your access has expired",
     venc_p: "Please check that your monthly payment is up to date. If you think this is a mistake, contact our support team.",
@@ -228,7 +258,7 @@ const t = (k, ...a) => { const v = T[LANG][k] ?? T.es[k] ?? k; return typeof v =
 
 const TYPES = [["", "t_todos"], ["habitacion", "t_habitacion"], ["estudio", "t_estudio"], ["1", "t_1"], ["2", "t_2"], ["3", "t_3"], ["4", "t_4"], ["piso", "t_piso"]];
 const BADGE = {"home-quarto": "b_habitacion", "home-estudio": "b_estudio"};
-let F = {ciudad: "", tipo: "", precio_max: "", orden: "", q: "", page: 1};
+let F = {ciudad: "", tipo: "", precio_max: "", orden: "", q: "", ref: "", page: 1};
 let CITIES = [], LAST = null, ME = null;
 const WA = "34622818963";
 const waLink = msg => `https://wa.me/${WA}?text=${encodeURIComponent(msg)}`;
@@ -260,15 +290,26 @@ $$(".flag").forEach(b => b.onclick = () => { LANG = b.dataset.lang; try { localS
 function show(v) {
   ["vAuth", "vPending", "vApp"].forEach(id => $("#" + id).classList.toggle("hidden", id !== v));
   $("#vLanding").classList.toggle("hidden", v !== "vAuth");
+  document.body.classList.toggle("in-app", v === "vApp");
   $("#meBox").classList.toggle("hidden", v === "vAuth");
   if (v === "vAuth") renderLanding();
 }
 async function renderLanding() {
   if (!CITIES.length) CITIES = (await api("/ciudades")).d || [];
-  $("#cityChips").innerHTML = CITIES.map(c => `<span class="${c.principal ? "main" : ""}">${esc(c.label)}</span>`).join("");
+  renderFootCities();
+  $("#cityChips").innerHTML = cityGroups().map(g => `<div class="cg"><b>${esc(g.name)}</b>${g.pueblos.length ? `<small>${g.pueblos.map(esc).join(" · ")}</small>` : ""}</div>`).join("");
   $("#opiniones").classList.toggle("hidden", !OPINIONES.length);
   $("#quotes").innerHTML = OPINIONES.map(o => `<div class="quote"><div class="stars">★★★★★</div><p>“${esc(o.texto)}”</p>
     <div class="who">${esc(o.nombre)}</div><div class="where">${esc(o.bandera || "")} ${esc([o.ciudad, o.pais].filter(Boolean).join(" · "))}</div></div>`).join("");
+}
+// cidade principal + os pueblos da mesma província ("Madrid: Móstoles · Getafe ...")
+function cityGroups() {
+  return CITIES.filter(c => c.principal).map(m => ({name: m.name,
+    pueblos: CITIES.filter(c => !c.principal && c.province === (m.province === "Baleares" ? "Baleares" : m.name === "Alicante" ? "Alicante" : m.province)).map(c => c.name)}));
+}
+function renderFootCities() {
+  if (!CITIES.length) return;
+  $("#footCities").innerHTML = cityGroups().map(g => `<div><b>${esc(g.name)}</b>${g.pueblos.map(esc).join(", ")}</div>`).join("");
 }
 function waTexts() {
   $("#waFloat").href = ME ? waLink(t("wa_msg_reg").replace("{n}", ME.name).replace("{e}", ME.email)) : waLink(t("wa_msg"));
@@ -285,6 +326,7 @@ async function boot() {
   if (ME.status !== "aprobado") { renderState(); return show("vPending"); }
   show("vApp");
   if (!CITIES.length) CITIES = (await api("/ciudades")).d || [];
+  renderFootCities();
   renderFilters();
   load();
 }
@@ -358,6 +400,7 @@ $("#fTypes").onclick = e => { const b = e.target.closest("[data-t]"); if (!b) re
 $("#fOrder").onchange = e => { F.orden = e.target.value; F.page = 1; load(); };
 let deb;
 $("#fPrice").oninput = e => { clearTimeout(deb); deb = setTimeout(() => { F.precio_max = e.target.value; F.page = 1; load(); }, 450); };
+$("#fRef").oninput = e => { clearTimeout(deb); deb = setTimeout(() => { F.ref = e.target.value.replace(/\D/g, ""); F.page = 1; load(); }, 450); };
 $("#fQ").oninput = e => { clearTimeout(deb); deb = setTimeout(() => { F.q = e.target.value.trim(); F.page = 1; load(); }, 450); };
 
 /* ---------------- anúncios ---------------- */
@@ -391,7 +434,7 @@ function card(o) {
     <div class="ad-top">
       <div>
         <span class="badge">${esc(badge(o))}</span>${o.rental_term === "temporada" ? `<span class="badge temp">${esc(t("temporada"))}</span>` : ""}
-        <div class="where">📍 ${esc(o.ciudad || "")}</div>
+        <div class="where">📍 ${esc(o.ciudad || "")}<span class="ref">${esc(t("ref"))} ${o.ref}</span></div>
         <div class="when">${esc(ago(o.published_at || o.discovered_at))}</div>
       </div>
       <div class="price">${o.price ? `<div class="v">${o.price.toLocaleString("es-ES")} €</div><div class="u">${esc(t("mes"))}</div>` : `<div class="none">${esc(t("sin_precio"))}</div>`}</div>
@@ -406,19 +449,31 @@ function card(o) {
         <a class="cb wa" target="_blank" rel="noopener" href="https://wa.me/${esc(tel.replace("+", ""))}">${esc(t("whatsapp"))}</a>
       </div>
     </div>
+    <button class="rented" data-rented="${o.id}">${esc(t("alq_link"))}</button>
   </article>`;
 }
 function renderList(d) {
   const c = CITIES.find(x => x.name === F.ciudad);
   $("#resTitle").textContent = c ? c.label : t("todos_anuncios");
   $("#resCount").textContent = t("anuncios", d.total);
-  $("#grid").innerHTML = d.items.map(card).join("") || `<div class="empty">🏠<br><br>${esc(t("vacio"))}</div>`;
+  $("#grid").innerHTML = d.items.map(card).join("") || `<div class="empty">🏠<br><br>${esc(t(F.ref ? "ref_none" : "vacio"))}</div>`;
   const pages = Math.max(1, Math.ceil(d.total / d.size));
   $("#pager").innerHTML = pages > 1 ? `<button class="btn" id="pp" ${F.page <= 1 ? "disabled" : ""}>${esc(t("anterior"))}</button>
     <span class="muted">${esc(t("pagina", F.page, pages))}</span><button class="btn" id="pn" ${F.page >= pages ? "disabled" : ""}>${esc(t("siguiente"))}</button>` : "";
   if ($("#pp")) { $("#pp").onclick = () => { F.page--; load(); scrollTo(0, 0); }; $("#pn").onclick = () => { F.page++; load(); scrollTo(0, 0); }; }
 }
+let RENTED = null;
+$("#dlgNo").onclick = () => { $("#dlg").classList.add("hidden"); RENTED = null; };
+$("#dlg").onclick = e => { if (e.target.id === "dlg") $("#dlgNo").click(); };
+$("#dlgYes").onclick = async () => {
+  const id = RENTED; $("#dlg").classList.add("hidden"); if (!id) return;
+  const r = await api(`/anuncios/${id}/alquilado`, {method: "POST"});
+  if (r.ok) { const el = $(`[data-rented="${id}"]`); if (el) el.closest(".ad").remove(); toast(t("alq_ok")); }
+  else toast(t("e_gen"));
+};
 $("#grid").onclick = e => {
+  const rb = e.target.closest("[data-rented]");
+  if (rb) { RENTED = rb.dataset.rented; $("#dlg").classList.remove("hidden"); return; }
   const b = e.target.closest("[data-more]"); if (!b) return;
   const tx = b.previousElementSibling; const open = tx.classList.toggle("open");
   b.textContent = t(open ? "ver_menos" : "ver_mas");

@@ -107,7 +107,7 @@
     <div class="sec-in">
       <h2 data-i18n="ciu_t">Alquiler de particulares en 22 ciudades</h2>
       <p class="sec-sub" data-i18n="ciu_s">Pisos, estudios y habitaciones publicados por sus dueños.</p>
-      <div class="city-chips" id="cityChips"></div>
+      <div class="city-groups" id="cityChips"></div>
     </div>
   </section>
 
@@ -173,6 +173,7 @@
         <option value="precio_asc" data-i18n="o_pasc">Precio: menor a mayor</option>
         <option value="precio_desc" data-i18n="o_pdesc">Precio: mayor a menor</option></select></label>
       <label class="f-q"><span data-i18n="buscar">Buscar</span><input id="fQ" data-i18n-ph="buscar_ph" placeholder="amueblado, terraza, gastos incluidos…"></label>
+      <label class="f-ref"><span data-i18n="ref_l">Referencia</span><input id="fRef" inputmode="numeric" placeholder="11815"></label>
     </div>
   </div>
   <main class="results">
@@ -182,7 +183,17 @@
   </main>
 </section>
 
-<footer class="foot"><span>© SERVIA Home</span><span class="muted" data-i18n="foot">Los anuncios se muestran en su idioma original.</span></footer>
+<footer class="foot">
+  <div class="foot-cities" id="footCities"></div>
+  <div class="foot-line"><span>© SERVIA Home</span><span class="muted" data-i18n="foot">Los anuncios se muestran en su idioma original.</span></div>
+</footer>
+<div id="dlg" class="dlg hidden" role="dialog" aria-modal="true">
+  <div class="dlg-card">
+    <h3 data-i18n="alq_t">¿Ya está alquilado?</h3>
+    <p data-i18n="alq_p">Confírmalo solo si has hablado con el propietario y te ha dicho que ya está alquilado. Si no es cierto, puedes perjudicar a otra persona que está buscando casa.</p>
+    <div class="dlg-btns"><button class="btn" id="dlgNo" data-i18n="alq_no">No, volver</button><button class="btn primary" id="dlgYes" data-i18n="alq_si">Sí, ya está alquilado</button></div>
+  </div>
+</div>
 <div id="toast" class="toast hidden"></div>
 <script src="/static/cliente.js"></script>
 </body>
