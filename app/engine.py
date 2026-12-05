@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutTimeout
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
-from . import db
+from . import config, db
 from .connectors import REGISTRY, NeedsCredentials
 from . import classifier
 from .pipeline import Context, process
@@ -18,7 +18,7 @@ def _now():
 
 def ingest(items, source, phase=None, module=None):
     """Processa uma lista de publicações (de um conector ou da extensão). Retorna estatísticas."""
-    ctx = Context(source=source, phase=phase, module=module)
+    ctx = Context(source=source, phase=phase, module="home" if config.IS_HOME else module)
     # contexto do outro módulo: aluguel achado em grupo de serviços vai pro Home, e vice-versa
     other = "home" if ctx.module == "servicos" else "servicos"
     ctx_other = Context(source=dict(source or {}, module=other), phase=phase, module=other)
@@ -27,6 +27,10 @@ def ingest(items, source, phase=None, module=None):
              "new_ids": [], "to_home": 0, "to_services": 0}
     for it in items:
         try:
+            if config.IS_HOME:   # robô do SERVIA Home: tudo é avaliado só como aluguel
+                res, ref = process(ctx, it)
+                stats = _count(stats, res, ref)
+                continue
             target = ctx
             svc_ctx = ctx if ctx.module == "servicos" else ctx_other
             home_ctx = ctx if ctx.module == "home" else ctx_other
@@ -47,17 +51,22 @@ def ingest(items, source, phase=None, module=None):
             db.log("error", "pipeline", f"Erro ao processar item de {source.get('name')}", f"{e!r} {it.get('url')}")
             stats["discarded"] += 1
             continue
-        if res == "nova":
-            stats["new"] += 1
-            stats["new_ids"].append(ref)
-        elif res == "fundida":
-            stats["merged"] += 1
-        elif res == "atualizada":
-            stats["updated"] += 1
-        elif res == "conhecida":
-            stats["known"] += 1
-        else:
-            stats["discarded"] += 1
+        stats = _count(stats, res, ref)
+    return stats
+
+
+def _count(stats, res, ref):
+    if res == "nova":
+        stats["new"] += 1
+        stats["new_ids"].append(ref)
+    elif res == "fundida":
+        stats["merged"] += 1
+    elif res == "atualizada":
+        stats["updated"] += 1
+    elif res == "conhecida":
+        stats["known"] += 1
+    else:
+        stats["discarded"] += 1
     return stats
 
 
@@ -124,6 +133,9 @@ class Engine:
         self._stop.set()
 
     def start(self):
+        # SERVIA Home: "Iniciar" faz uma rodada completa (se estava pausado, continua a mesma rodada)
+        if config.IS_HOME and db.get_setting("engine_state") != "pausado":
+            return self.start_round("Iniciar no painel")
         db.set_setting("engine_state", "rodando")
         self.boot()
         db.log("info", "motor", "Robô iniciado")
@@ -153,6 +165,9 @@ class Engine:
 
     def status(self):
         return {"state": db.get_setting("engine_state", "parado"), "phase": db.get_setting("phase"),
+                "mode": config.APP_MODE, "round_once": bool(db.get_setting("round_once")),
+                "next_slot": self.next_slot() if config.IS_HOME else None,
+                "pending": len(db.get_setting("ext_pending") or []),
                 "thread_alive": bool(self._thread and self._thread.is_alive()),
                 "running_sources": sorted(self.running_now), "last_cycle": self.last_cycle}
 
@@ -175,7 +190,7 @@ class Engine:
     def cycle(self):
         s = db.all_settings()
         srcs = db.query("SELECT * FROM sources WHERE active=1")
-        mods = s.get("run_modules") or ["servicos", "home"]
+        mods = run_modules(s)
         pull = [x for x in srcs if x["connector"] in REGISTRY and not REGISTRY[x["connector"]].push_only
                 and (x.get("module") or "servicos") in mods]
         due = [x for x in pull if self._due(x, int(s.get("default_interval_minutes", 15)))]
@@ -216,8 +231,71 @@ class Engine:
                 db.log("info", "retencao", f"Retenção: {len(old)} oportunidades e {n} descartes removidos")
         db.set_setting("last_retention_run", db.now_iso())
 
+    # ---- SERVIA Home: uma rodada completa em cada horário (9h, 15h, 20h da Espanha)
+    def start_round(self, why="manual"):
+        """Começa UMA rodada: a extensão lê todas as páginas e grupos e, no fim, o robô volta a esperar o próximo horário."""
+        db.set_setting("ext_pending", [])
+        db.set_setting("round_built", False)
+        db.set_setting("round_once", True)
+        db.set_setting("round_started_at", db.now_iso())
+        db.set_setting("engine_state", "rodando")
+        self.boot()
+        db.log("info", "motor", f"Rodada iniciada ({why})")
+
+    def finish_round(self):
+        db.set_setting("round_once", False)
+        db.set_setting("round_built", False)
+        db.set_setting("engine_state", "parado")
+        db.set_setting("ext_pending", [])
+        if db.get_setting("phase") == "carga_inicial":
+            db.set_setting("phase", "continuo")
+        db.log("info", "motor", "Rodada concluída — aguardando o próximo horário")
+
+    def _schedule_tick(self):
+        from .dates import TZ, now_local
+        times = db.get_setting("home_schedule") or []
+        if not times or not db.get_setting("schedule_enabled", True):
+            return
+        now = now_local()
+        last = db.get_setting("last_scheduled_slot")
+        for t in times:
+            try:
+                h, m = [int(x) for x in str(t).split(":")[:2]]
+            except ValueError:
+                continue
+            slot = now.replace(hour=h, minute=m, second=0, microsecond=0)
+            key = slot.strftime("%Y-%m-%d %H:%M")
+            # vale até 2 h depois do horário (servidor reiniciou, etc.)
+            if slot <= now < slot + timedelta(hours=2) and (last or "") < key:
+                db.set_setting("last_scheduled_slot", key)
+                if db.get_setting("engine_state") == "rodando":
+                    db.log("info", "motor", f"Horário {t}: a rodada anterior ainda está em andamento")
+                    return
+                self.start_round(f"horário {t}")
+                return
+
+    def next_slot(self):
+        from .dates import now_local
+        times = sorted(db.get_setting("home_schedule") or [])
+        now = now_local()
+        for d in range(0, 2):
+            for t in times:
+                try:
+                    h, m = [int(x) for x in str(t).split(":")[:2]]
+                except ValueError:
+                    continue
+                slot = (now + timedelta(days=d)).replace(hour=h, minute=m, second=0, microsecond=0)
+                if slot > now:
+                    return slot.isoformat()
+        return None
+
     def _loop(self):
         while not self._stop.is_set():
+            if config.IS_HOME:
+                try:
+                    self._schedule_tick()
+                except Exception as e:
+                    db.log("error", "motor", "Erro no agendamento", repr(e))
             state = db.get_setting("engine_state", "parado")
             if state == "rodando":
                 try:
@@ -230,6 +308,13 @@ class Engine:
             except Exception as e:
                 db.log("error", "automacao", "Erro na automação", repr(e))
             self._stop.wait(20)
+
+
+def run_modules(s=None):
+    """O que este robô percorre. Cada robô só cuida do que é dele."""
+    if config.IS_HOME:
+        return ["home"]
+    return ["servicos"]
 
 
 def delete_opportunity(oid):

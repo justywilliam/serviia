@@ -29,6 +29,8 @@ DISCARD_REASONS = {
     "fora_da_area": "Fora da área do teste",
     "parecido_com_rejeitado": "Parecido com algo que você marcou como 'não é oportunidade'",
     "marcado_pelo_usuario": "Você marcou como 'não é oportunidade'",
+    "imobiliaria": "Anúncio de imobiliária / profissional (só entram particulares)",
+    "sem_telefone": "Anúncio sem telefone",
 }
 
 
@@ -264,14 +266,24 @@ def process(ctx, item):
     # classificação
     if ctx.module == "home":
         from .home import classify_home
-        c = classify_home(title, text + (" " + item["location_hint"] if item.get("location_hint") else ""),
-                          ctx.locs, ctx.home_area)
+        c = classify_home(title, text, ctx.locs, ctx.home_area, hint=item.get("city_hint") or item.get("location_hint"),
+                          seller=item.get("seller"), strict_city=bool(item.get("city_strict")))
         if c["intent"] != "aluga":
             return _discard(ctx, item, c["intent"] if c["intent"] in DISCARD_REASONS else "indefinido")
         if not c["category_slug"]:
             return _discard(ctx, item, "fora_das_categorias")
         if not c["in_area"]:
             return _discard(ctx, item, "fora_da_area", c["location_name"])
+        if c["agency"] and ctx.s.get("home_only_private", True):
+            return _discard(ctx, item, "imobiliaria", item.get("seller") or "texto de imobiliária")
+        if item.get("phone"):
+            from .textutil import extract_phones
+            c["phones"] = list(dict.fromkeys(extract_phones(item["phone"]) + c["phones"]))
+        if not c["phones"] and item.get("author_name"):
+            from .textutil import extract_phones
+            c["phones"] = extract_phones(item["author_name"])
+        if not c["phones"] and ctx.s.get("home_require_phone", False):
+            return _discard(ctx, item, "sem_telefone")
         c["intent"] = "aluga"
     else:
         c = classifier.classify(title, text + (" " + item["location_hint"] if item.get("location_hint") else ""),

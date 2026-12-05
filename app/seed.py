@@ -1,6 +1,6 @@
 """Dados iniciais: categorias (ES/PT/EN), localidades de Alicante, fontes e configurações padrão.
 Tudo isso é editável depois pelo painel — aqui é só o ponto de partida."""
-from . import db
+from . import config, db
 
 DEFAULT_SETTINGS = {
     "engine_state": "parado",              # parado | rodando | pausado
@@ -379,7 +379,59 @@ HOME_SOURCES = [
 FB_GROUPS = [('1801833164332530', 'Trabajo Alicante', 'Alicante'), ('403813377970090', 'Trabajos en Alicante', 'Alicante'), ('1800609933775401', 'Sin trabajo en Alicante (y sin documentos)', 'Alicante'), ('483413056485168', 'Busco trabajo en Alicante', 'Alicante'), ('956340825991088', 'Empleo Alicante', 'Alicante'), ('849302235176881', 'Ofertas De Trabajo Para Alicante', 'Alicante'), ('430898902535631', 'Búsqueda de empleo Alicante capital', 'Alicante'), ('26482789768033538', 'Ofertas y Demandas de Empleo en Alicante', 'Alicante'), ('7371162849615095', 'Ofertas de empleo Alicante', 'Alicante'), ('180436728121862', 'Ofertas de trabajo 24Hs Alicante y Elche', 'Alicante/Elche'), ('2022184765263806', 'Trabajo en Torrevieja', 'Torrevieja'), ('1762085770768243', 'Bolsa Empleo Vega Baja', 'Vega Baja'), ('275992686135911', 'Ofertas de Trabajo Benidorm y Provincia', 'Benidorm'), ('2067302643498586', 'Busca trabajo/trabajador Benidorm, Altea, Calpe', 'Benidorm'), ('1062367637210370', 'Empleo en Ibi y cercanías', 'Ibi'), ('139175639886030', 'Empleo Santa Pola y Gran Alacant', 'Santa Pola'), ('190429971163189', 'Oferta y demanda de empleo Gran Alacant y Santa Pola', 'Santa Pola'), ('1048856912621211', 'Elche Oferta y Demanda', 'Elche'), ('2822319858096398', 'Apoyo entre latinos en Alicante', 'Alicante'), ('1312927320012886', 'Latinos en Alicante y provincia', 'Alicante'), ('argentinosalicante', 'Argentinos en Alicante', 'Alicante'), ('934935086944651', 'Amigos de Alicante', 'Alicante'), ('185092038347338', 'Brasileiros em Alicante', 'Alicante'), ('1515445760272474', 'Brasileiros em Alicante, Elche e Região', 'Alicante/Elche'), ('398908930827210', 'Brasileiros em Elche e região', 'Elche'), ('349928329196038', 'Brasileiros em Torrevieja', 'Torrevieja'), ('alicantemilanuncios', 'Alicante MilAnuncios', 'Alicante'), ('1152257574806642', 'Compra, Venta, Cambio, Regalo (Alicante)', 'Alicante'), ('368684870145529', 'Compro, Vendo, Cambio, Dono en Alicante', 'Alicante'), ('1411186912525892', 'Compra/Venta Foia de Castalla y Alicante', 'Castalla'), ('816658810377716', 'Wallapop Alicante', 'Alicante'), ('345352484072033', 'Compra y vende en Elche y alrededores', 'Elche'), ('833414913399623', 'Santa Pola, Gran Alacant, Arenales, El Altet', 'Santa Pola'), ('2289576501369357', 'Gran Alacant. Santa Pola', 'Santa Pola'), ('237140594443793', 'Elche, Santa Pola, Aspe, Monforte, Novelda y Elda', 'Elche')]
 
 
+# ---------------------------------------------------------------- SERVIA Home (robô separado, porta 8001)
+HOME_SETTINGS = dict(DEFAULT_SETTINGS, **{
+    "run_modules": ["home"],
+    "home_days": 7,                          # 1ª rodada: última semana; depois só o que é novo
+    "home_schedule": ["09:00", "15:00", "20:00"],   # horário da Espanha; uma rodada completa em cada horário
+    "home_known_stop": 10,                   # numa lista, depois de 10 anúncios já conhecidos seguidos, para de descer
+    "home_max_details": 40,                  # máximo de anúncios abertos (clique no telefone) por página, por rodada
+    "home_page_scroll_rounds": 10,
+    "home_require_phone": True,              # sem telefone não entra
+    "home_only_private": True,               # imobiliária não entra
+    "extension_delay_seconds": [3, 6],
+    "extension_pages_per_cycle": 1000,       # a rodada lê todas as páginas
+    "extension_groups_per_cycle": 1000,
+    "extension_deep_visits": 1,
+    "home_accept_unknown_dates": True,
+})
+
+HOME_EXTRA_SOURCES = [
+    ("Home — portais de aluguel (extensão)",
+     {"platform": "portais-home", "builtin": ["idealista", "milanuncios", "wallapop"], "urls": []}, 1, "em_analise",
+     "Idealista (22 cidades), Milanuncios (só particulares, por província) e Wallapop. As páginas das cidades já vêm "
+     "prontas (campo 'builtin'); em 'urls' dá para acrescentar outras páginas de lista, ordenadas pelas mais novas."),
+    ("WhatsApp — grupos (Home)", {"platform": "whatsapp", "groups": []}, 0, "identificado",
+     "DESATIVADO. Para ligar: abra o WhatsApp Web logado no número dedicado, escreva em 'groups' o nome exato de cada "
+     "grupo e ative esta fonte."),
+]
+
+
+def run_home():
+    for k, v in HOME_SETTINGS.items():
+        if db.get_setting(k) is None:
+            db.set_setting(k, v)
+    from .home import CATEGORIES as HOME_CATS
+    for slug, name in HOME_CATS:
+        if not db.one("SELECT id FROM categories WHERE slug=?", (slug,)):
+            db.insert("categories", {"slug": slug, "name": name, "keywords": [], "phrases": [], "negative": [],
+                                     "priority": 5, "active": 1, "module": "home"})
+    if not db.one("SELECT id FROM fb_groups LIMIT 1"):
+        for gid, name, region in HOME_GROUPS:
+            db.insert("fb_groups", {"name": name, "url": f"https://www.facebook.com/groups/{gid}/", "group_id": gid,
+                                    "membership": "terceiro", "region": region,
+                                    "active": 1, "module": "home", "created_at": db.now_iso()})
+    for name, cfg, active, status, notes in HOME_EXTRA_SOURCES:
+        if not db.one("SELECT id FROM sources WHERE name=?", (name,)):
+            db.insert("sources", {"name": name, "connector": "extension", "url": "", "config": cfg, "active": active,
+                                  "status": status, "notes": notes, "module": "home", "created_at": db.now_iso(),
+                                  "content_type": "Anúncios de aluguel de particulares", "method": "Extensão Chrome",
+                                  "est_cost": "Grátis", "categories": "quartos, estúdios, pisos 1-4 quartos"})
+
+
 def run():
+    if config.IS_HOME:
+        return run_home()
     for k, v in DEFAULT_SETTINGS.items():
         if db.get_setting(k) is None:
             db.set_setting(k, v)
@@ -403,9 +455,7 @@ def run():
             db.insert("fb_groups", {"name": name, "url": f"https://www.facebook.com/groups/{gid}/", "group_id": gid,
                                     "membership": "terceiro", "region": region, "active": 1, "created_at": db.now_iso()})
     # ---------- SERVIIA Home ----------
-    from .home import CATEGORIES as HOME_CATS, DEFAULT_AREA
-    if db.get_setting("home_area") is None:
-        db.set_setting("home_area", DEFAULT_AREA)
+    from .home import CATEGORIES as HOME_CATS
     for slug, name in HOME_CATS:
         if not db.one("SELECT id FROM categories WHERE slug=?", (slug,)):
             db.insert("categories", {"slug": slug, "name": name, "keywords": [], "phrases": [], "negative": [],

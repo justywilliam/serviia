@@ -119,13 +119,22 @@ async function collectGroup(g, conf) {
   }
 }
 
+async function knownUrls(url, t) {
+  // anúncios deste site que o servidor já conhece: não abre de novo e para de descer depois de N seguidos
+  if (!t.known_stop) return [];
+  try { const host = new URL(url).hostname.replace(/^(www|es)\./, ""); return (await call("/ext/known?host=" + encodeURIComponent(host))).urls || []; }
+  catch { return []; }
+}
+
 async function collectPage(url, conf, t = {}) {
+  const known = await knownUrls(url, t);
   const tab = await chrome.tabs.create({url, active: false});
   await trackTab(tab.id, true);
   try {
     await waitLoad(tab.id); await sleep(rnd(3000, 6000));
     const unwatch = watchStop(tab.id);
-    const items = await runInTab(tab.id, (o) => window.__serviia.collect(o), [{scroll_rounds: t.scroll_rounds ?? 3, delay_seconds: conf.delay_seconds, selectors: conf.selectors}]).finally(unwatch) || [];
+    const items = await runInTab(tab.id, (o) => window.__serviia.collect(o), [{scroll_rounds: t.scroll_rounds ?? 3, delay_seconds: conf.delay_seconds, selectors: conf.selectors,
+      known, known_stop: t.known_stop || 0, max_details: t.max_details, city: t.city || null, strict: !!t.strict, cities: t.cities || null}]).finally(unwatch) || [];
     if (!items.length) return {fetched: 0};
     const platform = new URL(url).hostname.replace(/^(www|es)\./, "");
     return await call("/ext/ingest", {method: "POST", body: {platform, items, page: url, module: t.module || "servicos"}});
@@ -151,6 +160,7 @@ async function cycle(force = false) {
   // depois de 3 min sem sinal, a rodada é retomada (a fila está guardada no servidor)
   if (st.running && Date.now() - heartbeat < 3 * 60000) return;
   await save({running: true, runningSince: Date.now(), heartbeat: Date.now()});
+  await spanishSites();
   // fecha abas de trabalho que ficaram abertas de uma rodada interrompida
   { const {workTabs = []} = await chrome.storage.local.get("workTabs");
     for (const id of workTabs) { try { await chrome.tabs.remove(id); } catch {} }
@@ -189,6 +199,18 @@ async function cycle(force = false) {
     if (kickPending) { await save({kickPending: false}); setTimeout(() => cycle(), 1500); }
   }
   return summary;
+}
+
+// os portais em espanhol (o Idealista traduz o anúncio para o idioma do navegador)
+async function spanishSites() {
+  try {
+    if (!chrome.cookies) return;
+    const exp = Math.floor(Date.now() / 1000) + 365 * 86400;
+    for (const name of ["lang", "PARAGLIDE_LOCALE"]) {
+      await chrome.cookies.set({url: "https://www.idealista.com/", path: "/", name, value: "es", expirationDate: exp});   // só www
+      await chrome.cookies.set({url: "https://www.idealista.com/", domain: ".idealista.com", path: "/", name, value: "es", expirationDate: exp});
+    }
+  } catch {}
 }
 
 async function prepareActions() {

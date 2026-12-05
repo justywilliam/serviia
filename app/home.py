@@ -2,7 +2,7 @@
 Entra: quem oferece para alugar (particular ou imobiliária). Fica fora: quem procura casa, venda, temporada turística."""
 import re
 
-from .textutil import contains_term, extract_phones, normalize
+from .textutil import contains_term, extract_phones, normalize, strip_accents
 
 # quem está ALUGANDO (ES / PT / EN) — as muitas formas de escrever um anúncio de aluguel
 OFFER = re.compile(
@@ -66,13 +66,97 @@ CATEGORIES = [  # slug, nome
     ("home-outros", "Piso / casa (nº de quartos não informado)"),
 ]
 
-# área do teste: Alicante + pueblos até ~10 km, Elche e Torrevieja
-DEFAULT_AREA = ["Alicante", "Playa de San Juan", "San Vicente del Raspeig", "San Juan de Alicante", "Mutxamel", "El Campello",
-                "El Altet", "Villafranqueza", "Isla de Tabarca", "Bacarot", "El Moralet", "La Alcoraya", "El Palamó",
-                "Centro", "Benalúa", "Carolinas", "San Blas", "Florida", "Babel", "Altozano", "Garbinet", "Vistahermosa",
-                "Albufereta", "Cabo de las Huertas", "Ensanche Diputación", "Juan XXIII", "Virgen del Remedio", "Rabasa",
-                "San Gabriel", "Pla del Bon Repós", "Tómbola",
-                "Elche", "Torrellano", "Arenales del Sol", "La Marina (Elche)", "Torrevieja", "Los Balcones"]
+# ---------------------------------------------------------------- cidades do SERVIA Home
+# nome, província, principal?, apelidos, slug no idealista
+CITIES = [
+    ("Madrid", "Madrid", True, [], "madrid-madrid"),
+    ("Barcelona", "Barcelona", True, [], "barcelona-barcelona"),
+    ("Valencia", "Valencia", True, ["València"], "valencia-valencia"),
+    ("Málaga", "Málaga", True, [], "malaga-malaga"),
+    ("Sevilla", "Sevilla", True, ["Seville"], "sevilla-sevilla"),
+    ("Alicante", "Alicante", True, ["Alacant"], "alicante-alacant-alicante"),
+    ("Murcia", "Murcia", True, [], "murcia-murcia"),
+    ("Zaragoza", "Zaragoza", True, [], "zaragoza-zaragoza"),
+    ("Granada", "Granada", True, [], "granada-granada"),
+    ("Palma de Mallorca", "Baleares", True, ["Palma"], "palma-de-mallorca-balears-illes"),
+    ("Elche", "Alicante", False, ["Elx"], "elche-elx-alicante"),
+    ("Cartagena", "Murcia", False, [], "cartagena-murcia"),
+    ("Móstoles", "Madrid", False, [], "mostoles-madrid"),
+    ("Alcalá de Henares", "Madrid", False, [], "alcala-de-henares-madrid"),
+    ("Leganés", "Madrid", False, [], "leganes-madrid"),
+    ("Getafe", "Madrid", False, [], "getafe-madrid"),
+    ("Fuenlabrada", "Madrid", False, [], "fuenlabrada-madrid"),
+    ("Alcorcón", "Madrid", False, [], "alcorcon-madrid"),
+    ("Terrassa", "Barcelona", False, ["Tarrasa"], "terrassa-barcelona"),
+    ("Badalona", "Barcelona", False, [], "badalona-barcelona"),
+    ("Sabadell", "Barcelona", False, [], "sabadell-barcelona"),
+    ("L'Hospitalet de Llobregat", "Barcelona", False, ["Hospitalet de Llobregat", "L Hospitalet", "Hospitalet"],
+     "hospitalet-de-llobregat-barcelona"),
+]
+CITY_NAMES = [c[0] for c in CITIES]
+PROVINCES = ["Madrid", "Barcelona", "Valencia", "Málaga", "Sevilla", "Alicante", "Murcia", "Zaragoza", "Granada", "Baleares"]
+# no Milanuncios as páginas são por província (cobrem a capital e os pueblos)
+MILANUNCIOS_PROV = {"Madrid": "madrid", "Barcelona": "barcelona", "Valencia": "valencia", "Málaga": "malaga",
+                    "Sevilla": "sevilla", "Alicante": "alicante", "Murcia": "murcia", "Zaragoza": "zaragoza",
+                    "Granada": "granada", "Baleares": "baleares"}
+
+
+def city_label(name):
+    """Como aparece nos painéis: capital = 'Madrid'; pueblo = 'Getafe (Madrid)'."""
+    for n, prov, main, _, _ in CITIES:
+        if n == name:
+            return n if main else f"{n} ({prov})"
+    return name or ""
+
+
+def cities_for_panel():
+    return [{"name": n, "label": city_label(n), "province": prov, "principal": main} for n, prov, main, _, _ in CITIES]
+
+
+def _city_terms():
+    # pueblos primeiro e nomes mais longos primeiro: "Alcalá de Henares, Madrid" é Alcalá, não Madrid
+    rows = []
+    for n, prov, main, aliases, _ in CITIES:
+        for t in [n] + aliases:
+            rows.append((0 if not main else 1, -len(t), n, normalize(t)))
+    return [(n, t) for _, _, n, t in sorted(rows)]
+
+
+PROV_PAREN = re.compile(r"\(\s*(madrid|barcelona|valencia|malaga|sevilla|alicante|alacant|murcia|zaragoza|granada|baleares|"
+                        r"illes balears|islas baleares|balears)\s*\)")
+
+
+def detect_city(text, hint=None, strict=False):
+    """Cidade do anúncio. strict=True: a página lida já é de uma cidade (Idealista por cidade) e ela vale.
+    Senão o que está escrito no texto vale mais, e a cidade do grupo (hint) é o último recurso.
+    'Getafe (Madrid)' é Getafe: a província entre parênteses não conta como cidade."""
+    if strict and hint in CITY_NAMES:
+        return hint
+    raw = PROV_PAREN.sub(" ", strip_accents((text or "").lower()))
+    norm = normalize(raw)
+    for name, term in _city_terms():
+        if contains_term(norm, term):
+            return name
+    return hint if hint in CITY_NAMES else None
+
+
+# ---------------------------------------------------------------- particular x imobiliária
+NOT_AGENCY = re.compile(r"\b(sin|no|abstenerse|abstener|nada de|sin intervencion de|libre de)\s+(\w+\s+){0,2}"
+                        r"(agencias?|inmobiliarias?|intermediarios?|comision(es)?( de agencia)?|honorarios)\b")
+AGENCY = re.compile(r"\b(inmobiliaria|inmobiliarias|agencia inmobiliaria|nuestra agencia|nuestra inmobiliaria|gestion inmobiliaria|"
+                    r"asesores inmobiliarios|grupo inmobiliario|honorarios|comision de agencia|comision agencia|gastos de agencia|"
+                    r"real estate|realty|api colegiado|agente inmobiliario|consultora inmobiliaria|inmo [a-z]+|"
+                    r"profesional inmobiliario|ref\.? ?\d{3,}|referencia:? ?\d{3,}|visitas con cita previa en nuestra oficina)\b")
+
+
+def is_agency(text, seller=None):
+    """True = imobiliária/profissional (não entra). seller vem do site quando ele informa (particular/profesional)."""
+    if seller == "profesional":
+        return True
+    if seller == "particular":
+        return False
+    norm = NOT_AGENCY.sub(" ", normalize(text or ""))
+    return bool(AGENCY.search(norm))
 
 
 def parse_price(text):
@@ -97,18 +181,11 @@ def parse_rooms(norm):
     return None
 
 
-def classify_home(title, text, locs, area=None):
+def classify_home(title, text, locs=None, area=None, hint=None, seller=None, strict_city=False):
     full = f"{title or ''}\n{text or ''}"
     norm = normalize(full)
-    area = set(area or DEFAULT_AREA)
-    # localidade
-    loc = None
-    for l in sorted(locs, key=lambda x: -len(x["name"])):
-        for alias in [l["name"]] + (l.get("aliases") or []):
-            if contains_term(norm, alias):
-                if not loc or (l["kind"] == "bairro"):
-                    loc = l["name"]
-                break
+    loc = detect_city(full, hint, strict_city)
+    area = set(area or CITY_NAMES)
     # intenção
     nightly = bool(NIGHTLY.search(norm)) and not LONG.search(norm) and not re.search(r"\b(al mes|/mes|mensual|mes)\b", norm)
     if SALE.search(norm) and not OFFER.search(norm):
@@ -142,20 +219,40 @@ def classify_home(title, text, locs, area=None):
     return {
         "category_slug": cat, "subcategory_slug": None, "intent": intent,
         "intent_conf": 0.85 if intent == "aluga" else 0.6, "urgency": None,
-        "location_name": loc, "in_area": (loc is None) or (loc in area),
+        "location_name": loc, "in_area": loc in area,
         "language": "es", "class_conf": 0.8 if cat else 0.0, "class_method": "regras-home",
         "phones": extract_phones(full), "price": parse_price(full), "rooms": rooms, "matched_terms": [], "term": term,
+        "agency": is_agency(full, seller),
     }
 
 
-CITY_GROUPS = {
-    "Elche": ["Elche", "Torrellano", "Arenales del Sol", "La Marina (Elche)"],
-    "Torrevieja": ["Torrevieja", "Los Balcones"],
-}
-
-
 def city_of(location):
-    for city, locs in CITY_GROUPS.items():
-        if location in locs:
-            return city
-    return "Alicante"
+    return location if location in CITY_NAMES else None
+
+
+# ---------------------------------------------------------------- páginas que o robô lê (portais)
+WALLAPOP_SLUG = {"Madrid": "madrid", "Barcelona": "barcelona", "Valencia": "valencia", "Málaga": "malaga",
+                 "Sevilla": "sevilla", "Alicante": "alicante", "Murcia": "murcia", "Zaragoza": "zaragoza",
+                 "Granada": "granada", "Palma de Mallorca": "palma-de-mallorca"}
+
+
+def portal_pages(platforms=("idealista", "milanuncios", "wallapop")):
+    """Lista de páginas (sempre ordenadas pelas mais novas). city = cidade da página; strict = a página é só daquela cidade;
+    cities = cidades aceitas numa página de província (o robô só entra nos anúncios dessas cidades)."""
+    pages = []
+    if "idealista" in platforms:
+        for n, prov, main, _, slug in CITIES:
+            for kind in ("alquiler-habitacion", "alquiler-viviendas"):
+                pages.append({"url": f"https://www.idealista.com/{kind}/{slug}/?ordenado-por=fecha-publicacion-desc",
+                              "city": n, "strict": True})
+    if "milanuncios" in platforms:
+        for prov, ms in MILANUNCIOS_PROV.items():
+            cities = [n for n, p, *_ in CITIES if p == prov]
+            for kind in ("pisos-compartidos", "alquiler-de-pisos", "alquiler-de-casas"):
+                pages.append({"url": f"https://www.milanuncios.com/{kind}-en-{ms}/?orden=date&vendedor=part",
+                              "city": None, "strict": False, "cities": cities})
+    if "wallapop" in platforms:
+        for n, ws in WALLAPOP_SLUG.items():
+            for kind in ("alquilar-habitacion", "alquilar-piso"):
+                pages.append({"url": f"https://es.wallapop.com/inmobiliaria/{kind}/{ws}", "city": n, "strict": False})
+    return pages

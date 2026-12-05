@@ -9,10 +9,10 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route
 
-from . import auth, automation, db
+from . import auth, automation, config, db
 from .connectors import REGISTRY
 from .dates import freshness, start_of_day_utc
-from .engine import ENGINE, delete_opportunity, discover_sources, ingest, run_source
+from .engine import ENGINE, delete_opportunity, discover_sources, ingest, run_modules, run_source
 from .pipeline import DISCARD_REASONS, has_direct_link
 
 COOKIE = "sv_session"
@@ -108,7 +108,7 @@ async def me(request):
 # ---------------------------------------------------------------- painel
 @need_user
 async def stats(request):
-    mod = request.query_params.get("module") or "servicos"
+    mod = request.query_params.get("module") or ("home" if config.IS_HOME else "servicos")
     today = start_of_day_utc(0).isoformat()
     q = db.scalar
     grp = lambda col: db.query(f"SELECT COALESCE({col},'(sem)') AS k, COUNT(*) AS n FROM opportunities "
@@ -139,7 +139,7 @@ async def stats(request):
 @need_user
 async def home_summary(request):
     """Contagens para o painel Home: por setor, cidade e tipo de aluguel (respeitando o período escolhido)."""
-    from .home import CATEGORIES, city_of
+    from .home import CATEGORIES, cities_for_panel
     p = dict(request.query_params)
     p["module"] = "home"
     base = {k: v for k, v in p.items() if k in ("module", "freshness")}
@@ -148,16 +148,28 @@ async def home_summary(request):
                     f"FROM opportunities WHERE {where}", args)
     today = start_of_day_utc(0).isoformat()
     cat = {slug: 0 for slug, _ in CATEGORIES}
-    city = {"Alicante": 0, "Elche": 0, "Torrevieja": 0}
+    city = {c["name"]: 0 for c in cities_for_panel()}
     term = {"longa": 0, "temporada": 0}
     for r in rows:
         cat[r["category_slug"]] = cat.get(r["category_slug"], 0) + 1
-        city[city_of(r["location_name"])] += 1
+        if r["location_name"] in city:
+            city[r["location_name"]] += 1
         term[r["term"]] = term.get(r["term"], 0) + 1
     return J({"total": len(rows), "today": sum(1 for r in rows if r["discovered_at"] >= today),
               "unseen": sum(1 for r in rows if not r["seen"]), "with_phone": sum(1 for r in rows if r["phone"]),
               "categories": [{"slug": s_, "name": n, "n": cat.get(s_, 0)} for s_, n in CATEGORIES],
-              "cities": city, "terms": term})
+              "cities": city, "city_list": [dict(c, n=city[c["name"]]) for c in cities_for_panel()], "terms": term})
+
+
+@need_user
+async def home_run_now(request):
+    """SERVIA Home: faz UMA rodada agora (fora dos horários). No fim, volta a esperar o próximo horário."""
+    ENGINE.start_round(f"manual por {request.state.user['username']}")
+    return J(ENGINE.status())
+
+
+async def mode(request):
+    return J({"mode": config.APP_MODE})
 
 
 @need_user
@@ -219,15 +231,8 @@ def _opp_filters(p):
     if p.get("only_phone") == "1":
         where.append("phone IS NOT NULL")
     if p.get("city"):
-        from .home import CITY_GROUPS
-        others = [l for ls in CITY_GROUPS.values() for l in ls]
-        if p["city"] in CITY_GROUPS:
-            locs = CITY_GROUPS[p["city"]]
-            where.append(f"location_name IN ({','.join('?' * len(locs))})")
-            args += locs
-        else:
-            where.append(f"(location_name IS NULL OR location_name NOT IN ({','.join('?' * len(others))}))")
-            args += others
+        where.append("location_name=?")
+        args.append(p["city"])
     if p.get("term"):
         where.append("COALESCE(rental_term,'longa')=?")
         args.append(p["term"])
@@ -667,8 +672,11 @@ def _ext_tasks(s, pages, groups, fb, advance=False):
         page_tasks = []
         for i in range(k):
             pg = pages[(pc + i) % len(pages)]
-            url, mod = (pg if isinstance(pg, (list, tuple)) else (pg, "servicos"))
-            page_tasks.append({"type": "page", "key": f"p:{url}", "module": mod, "url": url, "name": url, "scroll_rounds": 2})
+            info, mod = (pg if isinstance(pg, (list, tuple)) else (pg, "servicos"))
+            info = info if isinstance(info, dict) else {"url": info}
+            url = info["url"]
+            page_tasks.append({"type": "page", "key": f"p:{url}", "module": mod, "url": url, "name": url, "scroll_rounds": 2,
+                               "city": info.get("city"), "strict": bool(info.get("strict")), "cities": info.get("cities")})
         if advance:
             db.set_setting("ext_page_cursor", (pc + k) % len(pages))
     group_tasks = []
@@ -698,7 +706,7 @@ def _ext_tasks(s, pages, groups, fb, advance=False):
                                 "region": g["region"], "deep": deep, "cutoff_ms": int(cutoff.timestamp() * 1000),
                                 "max_rounds": int(s.get("extension_max_rounds_deep", 80) if deep else s.get("extension_max_rounds_today", 40))})
     # modo "só aluguéis" (Home): primeiro TODOS os sites, lidos inteiros; depois os grupos do Facebook
-    if list(s.get("run_modules") or []) == ["home"]:
+    if config.IS_HOME or list(s.get("run_modules") or []) == ["home"]:
         for t in page_tasks:
             t["scroll_rounds"] = int(s.get("home_page_scroll_rounds", 10))
         return page_tasks + group_tasks
@@ -714,10 +722,10 @@ def _ext_tasks(s, pages, groups, fb, advance=False):
 
 
 def _build_tasks(s, advance):
-    mods = s.get("run_modules") or ["servicos", "home"]
+    mods = run_modules(s)
     groups = db.query("SELECT id, name, url, membership, region, category_slug, last_read_at, deep_reads, "
                       "COALESCE(module,'servicos') AS module FROM fb_groups WHERE active=1 ORDER BY id")
-    # Home primeiro? não: serviços e Home intercalados; dentro de cada um, Alicante capital primeiro
+    # dentro de cada módulo, Alicante capital primeiro
     groups.sort(key=lambda g: (0 if (g["region"] or "").strip().lower() == "alicante" else 1, g["id"]))
     pages = []
     wa = []
@@ -728,12 +736,21 @@ def _build_tasks(s, advance):
                 wa.append({"type": "whatsapp", "key": f"w:{src['module']}", "module": src["module"],
                            "name": "WhatsApp", "groups": cfg["groups"]})
             continue
+        if cfg.get("builtin") and config.IS_HOME:
+            from .home import portal_pages
+            pages += [(pg, src["module"]) for pg in portal_pages(cfg["builtin"])]
         pages += [(u, src["module"]) for u in cfg.get("urls", [])]
     groups = [g for g in groups if g["module"] in mods]
     pages = [p_ for p_ in pages if p_[1] in mods]
     wa = [w for w in wa if w["module"] in mods]
     fb = _ext_source("facebook")
-    return _ext_tasks(s, pages, groups, fb, advance) + wa
+    tasks = _ext_tasks(s, pages, groups, fb, advance) + wa
+    if config.IS_HOME:
+        for t in tasks:
+            t["module"] = "home"
+            t["known_stop"] = int(s.get("home_known_stop", 10))
+            t["max_details"] = int(s.get("home_max_details", 40))
+    return tasks
 
 
 @need_key
@@ -746,9 +763,16 @@ async def ext_config(request):
         # rodada em andamento (pausada antes): continua de onde parou
         tasks = s.get("ext_pending") or []
         if cycle and not tasks:
-            tasks = _build_tasks(s, True)
-            db.set_setting("ext_pending", tasks)
-    return J({"phase": "carga_inicial" if not fb["last_success_at"] else "continuo", "initial_days": s.get("initial_days", 3),
+            if config.IS_HOME and s.get("round_once") and s.get("round_built"):
+                ENGINE.finish_round()      # a lista da rodada acabou
+            else:
+                tasks = _build_tasks(s, True)
+                db.set_setting("ext_pending", tasks)
+                if config.IS_HOME:
+                    db.set_setting("round_built", True)
+                    if not tasks:
+                        ENGINE.finish_round()
+    return J({"mode": config.APP_MODE, "phase": "carga_inicial" if not fb["last_success_at"] else "continuo", "initial_days": s.get("initial_days", 3),
               "scroll_rounds": s.get("extension_scroll_rounds", 6),
               "delay_seconds": s.get("extension_delay_seconds", [2.5, 5]),
               "cycle_minutes": s.get("extension_cycle_minutes", 2),
@@ -764,8 +788,26 @@ async def ext_task_done(request):
     """A extensão avisa que terminou uma tarefa: sai da lista da rodada (é assim que o Pausar retoma do ponto)."""
     b = await body(request)
     pend = db.get_setting("ext_pending") or []
-    db.set_setting("ext_pending", [t for t in pend if t.get("key") != b.get("key")])
-    return J({"left": max(0, len(pend) - 1)})
+    left = [t for t in pend if t.get("key") != b.get("key")]
+    db.set_setting("ext_pending", left)
+    if config.IS_HOME and not left and db.get_setting("round_once") and db.get_setting("engine_state") == "rodando":
+        ENGINE.finish_round()
+    return J({"left": len(left)})
+
+
+@need_key
+async def ext_known(request):
+    """Anúncios que o robô já viu neste site (últimos 30 dias): a extensão não abre de novo e, depois de 10 seguidos
+    numa lista ordenada pelas mais novas, para de descer (o resto já foi lido nas rodadas anteriores)."""
+    host = (request.query_params.get("host") or "").replace("www.", "").lower()
+    if not host:
+        return J({"urls": []})
+    since = (start_of_day_utc(30)).isoformat()
+    like = f"%{host}%"
+    urls = [r["url"] for r in db.query("SELECT url FROM opportunity_sources WHERE url LIKE ? AND discovered_at>=?", (like, since))]
+    urls += [r["url"] for r in db.query("SELECT url FROM discards WHERE url LIKE ? AND at>=? AND reason NOT IN "
+                                         "('sem_telefone','sem_informacao')", (like, since))]
+    return J({"urls": list(dict.fromkeys(u for u in urls if u))})
 
 
 @need_key
@@ -788,7 +830,7 @@ async def ext_status(request):
 
 @need_user
 async def run_mode(request):
-    return J({"run_modules": db.get_setting("run_modules") or ["servicos", "home"],
+    return J({"run_modules": run_modules(),
               "state": db.get_setting("engine_state"), "pending": len(db.get_setting("ext_pending") or [])})
 
 
@@ -877,18 +919,22 @@ async def reset_data(request):
 
 @need_admin
 async def system_update(request):
-    """Baixa a versão mais nova do GitHub e reinicia o serviço (o systemd sobe de novo)."""
+    """Baixa a versão mais nova do GitHub e reinicia os dois robôs (SERVIA Serviços e SERVIA Home)."""
     import os
     import subprocess
     import threading
-    from . import config
     r = subprocess.run(["git", "-C", str(config.BASE_DIR), "pull", "--ff-only"], capture_output=True, text=True, timeout=120)
     out = (r.stdout + r.stderr).strip()
     db.log("info" if r.returncode == 0 else "error", "sistema", "Atualização pelo painel", out[:1000])
     if r.returncode == 0 and "Already up to date" not in out and "Já está atualizado" not in out:
-        subprocess.run([str(config.BASE_DIR / "venv/bin/pip"), "install", "-q", "-r",
-                        str(config.BASE_DIR / "requirements.txt")], timeout=600)
-        threading.Timer(1.5, lambda: os._exit(0)).start()
+        pip = config.BASE_DIR / "venv/bin/pip"
+        if pip.exists():
+            subprocess.run([str(pip), "install", "-q", "-r", str(config.BASE_DIR / "requirements.txt")], timeout=600)
+        p = subprocess.run(["bash", str(config.BASE_DIR / "scripts/post_update.sh"), "restart"],
+                           capture_output=True, text=True, timeout=60)
+        db.log("info", "sistema", "Pós-atualização", (p.stdout + p.stderr)[:500])
+        if p.returncode != 0:   # sem systemd-run: reinicia só este processo (o systemd sobe de novo)
+            threading.Timer(1.5, lambda: os._exit(0)).start()
         return J({"ok": True, "restarting": True, "log": out})
     return J({"ok": r.returncode == 0, "restarting": False, "log": out})
 
@@ -910,6 +956,9 @@ routes = [
     Route("/api/home/summary", home_summary),
     Route("/api/home/only", home_only, methods=["POST"]),
     Route("/api/home/clear_nophone", home_clear_nophone, methods=["POST"]),
+    Route("/api/home/run_now", home_run_now, methods=["POST"]),
+    Route("/api/mode", mode),
+    Route("/api/ext/known", ext_known),
     Route("/api/run_mode", run_mode),
     Route("/api/engine/{action}", engine_ctl, methods=["GET", "POST"]),
     Route("/api/opportunities", opportunities),

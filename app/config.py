@@ -26,6 +26,11 @@ PORT = int(os.getenv("PORT", "8000"))
 TIMEZONE = os.getenv("TIMEZONE", "Europe/Madrid")
 ENGINE_AUTOSTART = os.getenv("ENGINE_AUTOSTART", "0") == "1"
 
+# Qual robô este processo é: "servicos" (SERVIA Serviços, porta 8000) ou "home" (SERVIA Home, porta 8001).
+# Os dois rodam no mesmo servidor, com o mesmo código, mas cada um com seu banco e suas configurações.
+APP_MODE = os.getenv("APP_MODE", "servicos").strip().lower()
+IS_HOME = APP_MODE == "home"
+
 # IA (opcional). Sem chave, a classificação usa só regras.
 AI_PROVIDER = os.getenv("AI_PROVIDER", "")          # "openai" | "anthropic" | ""
 AI_API_KEY = os.getenv("AI_API_KEY", "")

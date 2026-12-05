@@ -100,10 +100,26 @@
     /idealista\.com\/(?:[a-z]{2}\/)?inmueble\/\d+/, /fotocasa\.es\/(?:[a-z]{2}\/)?(?:alquiler|rent)\/.+\/\d+\/d/, /milanuncios\.com\/[^?#]+-\d+\.htm/,
     /wallapop\.com\/item\//, /habitaclia\.com\/[^?#]*-i\d+/, /pisos\.com\/alquilar\/[^?#]+\d/,
     /enalquiler\.com\/[^?#]*\d{4,}/, /spotahome\.com\/[^?#]*\/\d{4,}/, /rentyournest\.com\/[^?#]*(propiedad|property|anuncio)/];
+  // Idealista mostra o anúncio traduzido (/pt/, /en/...) conforme o idioma do navegador: sempre usa o original (espanhol)
+  function esUrl(h) { return (h || "").replace(/(idealista\.com)\/(?:pt|en|ca|fr|de|it|da|fi|no|nl|pl|ro|ru|sv|el|zh|uk)\//, "$1/"); }
+  function normUrl(h) {
+    try { const u = new URL(esUrl(h)); return (u.hostname.replace(/^(www|es)\./, "") + u.pathname.replace(/\/+$/, "")).toLowerCase(); }
+    catch { return (h || "").toLowerCase(); }
+  }
   function adLink(n) {
     const hrefs = [...n.querySelectorAll("a[href]")].map(a => a.href.split("#")[0]);
     if (n.matches && n.matches("a[href]")) hrefs.unshift(n.href.split("#")[0]);
-    return hrefs.find(h => AD_LINK.some(r => r.test(h))) || null;
+    const h = hrefs.find(h => AD_LINK.some(r => r.test(h))) || null;
+    return h ? esUrl(h) : null;
+  }
+  // particular x profissional, pelo que o próprio site mostra
+  function sellerOf(n) {
+    if (n.querySelector('.logo-branding, [class*="logo-branding"], [class*="agency-logo" i], [class*="AgencyLogo"]')) return "profesional";
+    const t = (n.innerText || "");
+    if (/\bProfesional\b/.test(t)) return "profesional";
+    if (/\bParticular\b/.test(t)) return "particular";
+    if (/[?&]vendedor=part\b/.test(location.search)) return "particular";
+    return null;
   }
 
   function genericItems() {
@@ -117,7 +133,7 @@
       const a = n.querySelector("a[href]");
       const ad = adLink(n);
       const time = n.querySelector("time");
-      out.push({platform: location.hostname.replace(/^www\./, ""), url: ad || (a ? a.href : location.href), _ad: !!ad,
+      out.push({platform: location.hostname.replace(/^www\./, ""), url: ad || (a ? a.href : location.href), _ad: !!ad, seller: sellerOf(n),
         title: (n.querySelector("h1,h2,h3") || {}).innerText || "", text: t,
         published: time ? (time.getAttribute("datetime") || time.innerText) : null, group_name: document.title});
     }
@@ -154,6 +170,14 @@
     const e = doc.querySelector('.professional-name, .advertiser-name, [class*="advertiser" i] [class*="name" i], [class*="AdvertiserName"], [class*="contact-name" i], [class*="owner-name" i]');
     const t = e ? (e.innerText || "").trim().split("\n")[0] : "";
     return t && t.length < 80 ? t : null;
+  }
+  function detailSeller(doc) {
+    const pro = doc.querySelector('.professional-name, [class*="advertiser" i], [class*="seller" i], [class*="Seller"], [class*="publisher" i], [class*="owner-info" i]');
+    const t = pro ? (pro.innerText || "") : "";
+    if (/^\s*Particular|\bParticular\b/.test(t)) return "particular";
+    if (/^\s*Profesional|\bProfesional\b|Inmobiliaria/i.test(t)) return "profesional";
+    if (doc.querySelector('.logo-branding, [class*="agency-logo" i]')) return "profesional";
+    return null;
   }
   function loadFrame(url, ms = 25000) {
     return new Promise(resolve => {
@@ -208,27 +232,38 @@
         for (const b of btns.slice(0, 3)) { try { b.click(); } catch {} await sleep(rnd(1500, 2500)); if (phonesIn(doc).length) break; }
         let phones = phonesIn(doc);
         for (let i = 0; i < 4 && !phones.length && btns.length; i++) { await sleep(1000); phones = phonesIn(doc); }
-        return {phones, text: detailText(doc), name: detailName(doc)};
+        return {phones, text: detailText(doc), name: detailName(doc), seller: detailSeller(doc)};
       } catch (e) { /* cai no modo sem clique */ } finally { f.remove(); }
     }
     try {   // o site não deixa abrir dentro da página: lê o HTML (pega número se já estiver visível)
       const html = await (await fetch(url, {credentials: "include"})).text();
       const doc = new DOMParser().parseFromString(html, "text/html");
-      return {phones: phonesIn(doc), text: detailText(doc), name: detailName(doc)};
+      return {phones: phonesIn(doc), text: detailText(doc), name: detailName(doc), seller: detailSeller(doc)};
     } catch { return null; }
   }
+  const PROV_PAREN = /\(\s*(madrid|barcelona|valencia|malaga|sevilla|alicante|alacant|murcia|zaragoza|granada|baleares|illes balears|islas baleares|balears)\s*\)/g;
+  const plain = t => (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  function inCities(text, cities) {
+    if (!cities || !cities.length) return true;
+    const t = plain(text).replace(PROV_PAREN, " ");
+    return cities.some(c => { const n = plain(c).replace(/^l'/, ""); return new RegExp("(^|[^a-z])" + n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^a-z]|$)").test(t); });
+  }
   async function enrich(items, opts) {
+    // entra em cada anúncio novo, clica em "Ver teléfono"/"Llamar" e pega o número (e o texto completo)
     const max = opts.max_details ?? 40;
     const [dmin, dmax] = opts.delay_seconds || [3, 6];
     let n = 0;
     for (const it of items) {
-      if (!it._ad || n >= max || window.__serviiaStop) continue;
+      if (!it._ad || it._known || n >= max || window.__serviiaStop) continue;
+      if (it.seller === "profesional") continue;              // imobiliária: nem abre
+      if (!inCities(it.text, opts.cities)) continue;          // página de província: só as cidades do SERVIA Home
       n++;
       const d = await detail(it.url);
       if (d) {
         if (d.text && !it.text.includes(d.text.slice(0, 60))) it.text = (it.text + "\n\n" + d.text).slice(0, 5000);
         if (d.phones.length) { it.phone = d.phones[0]; it.text += "\nTeléfono: " + d.phones.join(" / "); }
         if (d.name && !it.author_name) it.author_name = d.name;
+        if (d.seller) it.seller = d.seller;
       }
       await sleep(rnd(dmin, dmax) * 1000);
     }
@@ -263,9 +298,16 @@
     const cutoff = opts.cutoff || 0;
     const [dmin, dmax] = opts.delay_seconds || [4, 9];
     const all = new Map();
-    let dry = 0, oldStreak = 0;
+    let dry = 0, oldStreak = 0, knownStreak = 0;
+    const known = new Set((opts.known || []).map(normUrl));
+    const knownStop = opts.known_stop || 0;
     window.scrollTo(0, 0);
     window.__serviiaStop = false;
+    // Idealista em outro idioma: troca para espanhol (vale para as próximas leituras)
+    if (location.hostname.includes("idealista.") && document.documentElement.lang && document.documentElement.lang !== "es") {
+      const es = [...document.querySelectorAll("a")].find(e => e.dataset && e.dataset.markup === "cambio::idioma::pie::es");
+      if (es) { setTimeout(() => es.click(), 300); return []; }
+    }
     // página que não existe (endereço errado / anúncio apagado): não fica rolando à toa
     if (!location.hostname.includes("facebook.com") &&
         /no corresponde a ninguna p[aá]gina|n[aã]o corresponde a nenhuma p[aá]gina|p[aá]gina no encontrada|p[aá]gina n[aã]o encontrada|page not found|ya no est[aá] disponible|error 404/i.test((document.body && document.body.innerText || "").slice(0, 3000)) &&
@@ -287,11 +329,16 @@
         if (!prev) {
           added++;
           if (cutoff && it._ts && it._ts < cutoff) oldStreak++; else if (it._ts) oldStreak = 0;
+          if (it._ad && known.size) {
+            it._known = known.has(normUrl(it.url));
+            knownStreak = it._known ? knownStreak + 1 : 0;
+          }
         }
         if (!prev || (!prev.platform_id && it.platform_id) || (!prev.published && it.published)) all.set(k, it);
       }
       if (window.__serviiaStop) break;          // Pausar/Parar: entrega o que já leu
       if (cutoff && oldStreak >= 5) break;      // passou dos dias pedidos (5 posts velhos seguidos)
+      if (knownStop && knownStreak >= knownStop) break;   // daqui pra baixo já foi lido nas rodadas anteriores
       if (i >= maxRounds) break;
       // desce como a tecla Page Down (~80% da tela) e lê de novo; nunca pula para o fim
       closePopups();
@@ -311,9 +358,11 @@
     }
     await sleep(1500);
     for (const it of extract()) { const k = it.text.slice(0, 120); const prev = all.get(k); if (prev && !prev.platform_id && it.platform_id) all.set(k, it); }
-    const res = [...all.values()].filter(it => !cutoff || !it._ts || it._ts >= cutoff - 3600000);
+    let res = [...all.values()].filter(it => !cutoff || !it._ts || it._ts >= cutoff - 3600000);
+    for (const it of res) { if (opts.city) it.city_hint = opts.city; if (opts.strict) it.city_strict = true; }
     // portais (Idealista, Fotocasa...): entra em cada anúncio para pegar o telefone e o texto completo
     if (!location.hostname.includes("facebook.com") && opts.details !== false) await enrich(res, opts);
+    if (known.size) res = res.filter(it => !it._known);     // os já conhecidos nem voltam para o servidor
     return res;
   }
 

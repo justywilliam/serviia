@@ -3,7 +3,8 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const view = $("#view");
-let CATS = [], ME = null, CURRENT = "dashboard";
+let CATS = [], ME = null, CURRENT = "dashboard", MODE = "servicos";
+const IS_HOME = () => MODE === "home";
 
 async function api(path, opt = {}) {
   const r = await fetch("/api" + path, {method: opt.method || "GET", credentials: "same-origin",
@@ -50,6 +51,18 @@ $("#loginForm").addEventListener("submit", async e => {
 $("#logoutBtn").onclick = async e => { e.preventDefault(); await api("/logout", {method: "POST"}); showLogin(); };
 $("#nav").addEventListener("click", e => { const a = e.target.closest("a[data-v]"); if (a) go(a.dataset.v); });
 
+async function setupMode() {
+  try { MODE = (await (await fetch("/api/mode")).json()).mode || "servicos"; } catch {}
+  if (!IS_HOME()) return;
+  // SERVIA Home: menu próprio (anúncios de aluguel + clientes)
+  document.title = "SERVIA Home — Administrador";
+  $$(".brand").forEach(b => b.textContent = "SERVIA HOME");
+  $$('#nav a[data-v="opps"], #nav a[data-v="discovery"], #nav a[data-v="categories"], #nav a[data-v="locations"]').forEach(a => a.remove());
+  const auto = $('#nav a[data-v="automation"]'); if (auto) auto.textContent = "Grupos do Facebook";
+  const homeLink = $('#nav a[href="/home"]'); if (homeLink) { homeLink.href = "/admin/anuncios"; homeLink.textContent = "🏠 Anúncios encontrados →"; }
+  $('#nav a[data-v="dashboard"]').insertAdjacentHTML("afterend", `<a data-v="clientes">Clientes <span id="pendBadge" class="pill"></span></a>`);
+  $('#nav').insertAdjacentHTML("beforeend", `<a href="/" target="_blank" style="font-weight:600">👤 Painel do cliente ↗</a>`);
+}
 async function boot() {
   try { ME = await api("/me"); } catch { return; }
   SETUP = false;
@@ -64,7 +77,10 @@ async function refreshBadge() {
     const s = await api("/engine/status");
     const st = {rodando: "🟢 Robô rodando", pausado: "🟡 Robô pausado", parado: "⚪ Robô parado"}[s.state] || s.state;
     $("#engineBadge").innerHTML = `${st}<br><span class="muted">${s.phase === "carga_inicial" ? "Carga inicial (3 dias)" : "Modo contínuo"}</span>`;
-    const o = await api("/opportunities?unseen=1&size=1"); $("#unseenBadge").textContent = o.total || "";
+    if (IS_HOME()) {
+      const cl = await api("/clients"); $("#pendBadge").textContent = cl.filter(c => c.status === "pendiente").length || "";
+      $("#engineBadge").innerHTML = `${st}<br><span class="muted">${s.next_slot ? "Próxima rodada: " + fmt(s.next_slot) : ""}</span>`;
+    } else { const o = await api("/opportunities?unseen=1&size=1"); $("#unseenBadge").textContent = o.total || ""; }
   } catch {}
 }
 function go(v) {
@@ -136,12 +152,15 @@ const VIEWS = {};
 VIEWS.dashboard = async () => {
   const s = await api("/stats");
   const e = s.engine;
-  view.innerHTML = `
+  const headHome = `<div class="head"><div><h1>SERVIA Home — visão geral</h1><p class="muted">Robô: <b>${esc(e.state)}</b>${e.state === "rodando" ? ` · ${e.pending} páginas/grupos na fila desta rodada` : ""}
+    · horários: <b>9h, 15h e 20h (Espanha)</b> · próxima rodada: <b>${e.next_slot ? fmt(e.next_slot) : "—"}</b></p></div>
+  <div class="row"><button class="btn primary" data-eng="start">▶ Fazer uma rodada agora</button><button class="btn" data-eng="pause">⏸ Pausar</button><button class="btn danger" data-eng="stop">■ Parar</button></div></div>`;
+  view.innerHTML = (IS_HOME() ? headHome : `
   <div class="head"><div><h1>Visão geral</h1><p class="muted">Robô: <b>${esc(e.state)}</b> · fase: <b>${e.phase === "carga_inicial" ? "carga inicial (hoje, ontem, anteontem)" : "contínuo — só publicações novas"}</b> · último ciclo: ${ago(e.last_cycle)}</p></div>
   <div class="row"><button class="btn primary" data-eng="start">▶ Iniciar</button><button class="btn" data-eng="pause">⏸ Pausar</button>
-  <button class="btn" data-eng="restart">↻ Reiniciar</button><button class="btn" data-eng="reset">Refazer carga inicial</button><button class="btn danger" data-eng="stop">■ Parar</button></div></div>
+  <button class="btn" data-eng="restart">↻ Reiniciar</button><button class="btn" data-eng="reset">Refazer carga inicial</button><button class="btn danger" data-eng="stop">■ Parar</button></div></div>`) + `
   <div class="kpis">
-    <div class="kpi"><div class="v">${s.total}</div><div class="l">Oportunidades no total</div></div>
+    <div class="kpi"><div class="v">${s.total}</div><div class="l">${IS_HOME() ? "Anúncios no total" : "Oportunidades no total"}</div></div>
     <div class="kpi"><div class="v">${s.today}</div><div class="l">Encontradas hoje</div></div>
     <div class="kpi"><div class="v">${s.unseen}</div><div class="l">Novas não visualizadas</div></div>
     <div class="kpi"><div class="v">${s.by_freshness.hoje}</div><div class="l">Publicadas hoje</div></div>
@@ -403,7 +422,7 @@ VIEWS.extension = async () => {
     <button class="btn primary" id="newKey">+ Nova chave</button></div><div id="keyOut"></div>
   <div class="card" style="margin-bottom:14px"><h2>Como instalar</h2><ol class="muted" style="margin:0;padding-left:18px">
     <li>No Chrome, abra <code>chrome://extensions</code> e ligue o <b>Modo do desenvolvedor</b>.</li>
-    <li><a href="/static/serviia-extensao.zip" download>Baixe a extensão aqui</a> e descompacte numa pasta do computador.</li>
+    <li><a href="/static/${IS_HOME() ? "serviia-home-extensao.zip" : "serviia-extensao.zip"}" download>Baixe a extensão${IS_HOME() ? " SERVIA Home (ícone SH vermelho)" : ""} aqui</a> e descompacte numa pasta do computador.</li>
     <li>Clique em <b>Carregar sem compactação</b> e escolha a pasta descompactada.</li>
     <li>Abra a extensão, informe o endereço deste painel (<code>${esc(location.origin)}</code>) e a chave criada aqui.</li>
     <li>Cadastre os grupos em <b>Automação Facebook › Grupos</b> e inicie o robô. A extensão percorre os grupos sozinha a cada ciclo.</li></ol></div>
@@ -457,9 +476,20 @@ const SETTING_LABELS = {
   extension_delay_seconds: "Extensão: pausa entre ações [mín, máx] (s)", extension_groups_per_cycle: "Extensão: grupos por ciclo", extension_pages_per_cycle: "Extensão: buscas de classificados por ciclo",
   extension_cycle_minutes: "Extensão: intervalo entre ciclos (min)", ui_page_size: "Itens por página", automation_enabled: "Rotinas de automação ligadas",
 };
+const HOME_LABELS = {
+  home_schedule: "Horários das rodadas (Espanha), ex.: [\"09:00\",\"15:00\",\"20:00\"]", schedule_enabled: "Rodadas automáticas nos horários ligadas",
+  home_days: "1ª rodada: buscar anúncios dos últimos (dias)", home_known_stop: "Parar a lista depois de N anúncios já conhecidos seguidos",
+  home_max_details: "Máximo de anúncios abertos por página (clique no telefone)", home_page_scroll_rounds: "Rolagens por página de portal",
+  home_require_phone: "Só aceitar anúncio com telefone", home_only_private: "Só particulares (sem imobiliárias)",
+  extension_delay_seconds: "Pausa entre ações [mín, máx] (s)", dedup_similarity: "Similaridade para duplicata (0-1)",
+  dedup_window_days: "Janela de deduplicação (dias)", retention_days: "Retenção de dados (dias)", extension_max_rounds_deep: "Facebook: limite de rolagens (1ª leitura)",
+  extension_max_rounds_today: "Facebook: limite de rolagens (leituras seguintes)",
+};
 VIEWS.settings = async () => {
   const s = await api("/settings");
-  const keys = Object.keys(SETTING_LABELS).filter(k => k in s);
+  if (IS_HOME() && !("schedule_enabled" in s)) s.schedule_enabled = true;
+  const LBL = IS_HOME() ? HOME_LABELS : SETTING_LABELS;
+  const keys = Object.keys(LBL).filter(k => k in s);
   const users = ME.role === "admin" ? await api("/users") : [];
   view.innerHTML = `<div class="head"><div><h1>Configurações</h1><p class="muted">Todos os parâmetros operacionais. Durante os testes nada é limite definitivo.</p></div>
     <button class="btn primary" id="saveSet">Salvar</button></div>
@@ -468,7 +498,7 @@ VIEWS.settings = async () => {
   <div class="card" style="margin-bottom:14px"><h2>Limpar dados de pesquisa</h2><p class="muted">Apaga oportunidades, descartes e histórico (Serviços e Home) e zera a memória de leitura dos grupos. Mantém configurações, grupos, fontes, cidades, usuários, chaves e o aprendizado (👎/👍).</p>
     <button class="btn danger" id="sysReset">Limpar dados de pesquisa</button></div>
   <div class="card"><form class="form" id="setForm">${keys.map(k => {
-    const v = s[k]; const lab = esc(SETTING_LABELS[k]);
+    const v = s[k]; const lab = esc(LBL[k]);
     if (typeof v === "boolean") return `<label>${lab}<select name="${k}" data-t="bool"><option value="1" ${v ? "selected" : ""}>Sim</option><option value="0" ${!v ? "selected" : ""}>Não</option></select></label>`;
     if (typeof v === "number") return `<label>${lab}<input name="${k}" data-t="num" type="number" step="any" value="${v}"></label>`;
     if (typeof v === "object") return `<label class="full">${lab}<textarea name="${k}" data-t="json">${esc(JSON.stringify(v))}</textarea></label>`;
@@ -502,5 +532,30 @@ VIEWS.settings = async () => {
   };
 };
 
+/* ------------------------------------------------------------ SERVIA Home: clientes */
+const CLI_ST = {pendiente: ["Aguardando aprovação", "warn"], aprobado: ["Aprovado", "ok"], bloqueado: ["Bloqueado", "bad"]};
+VIEWS.clientes = async () => {
+  const rows = await api("/clients");
+  const pend = rows.filter(r => r.status === "pendiente").length;
+  view.innerHTML = `<div class="head"><div><h1>Clientes</h1><p class="muted">Quem se cadastrou no painel do cliente. Depois que o cliente pagar, clique em <b>Aprovar</b>: ele passa a ver os anúncios.
+    ${pend ? `<b>${pend} aguardando aprovação.</b>` : ""}</p></div><a class="btn" href="/" target="_blank">Abrir o painel do cliente ↗</a></div>
+  ${table([["Nome", r => `<b>${esc(r.name)}</b>`], ["Telefone", r => `<a href="tel:${esc(r.phone)}">${esc(r.phone)}</a>`], ["E-mail", r => `<a href="mailto:${esc(r.email)}">${esc(r.email)}</a>`],
+    ["Cadastro", r => fmt(r.created_at)], ["Situação", r => tag(...(CLI_ST[r.status] || [r.status, ""]))], ["Aprovado em", r => fmt(r.approved_at)],
+    ["Observação", r => `<span class="muted">${esc(r.notes || "")}</span>`],
+    ["", r => `${r.status !== "aprobado" ? `<button class="btn sm primary" data-ap="${r.id}">Aprovar</button>` : ""}
+      ${r.status !== "bloqueado" ? `<button class="btn sm" data-bl="${r.id}">Bloquear</button>` : ""}
+      <button class="btn sm" data-nt="${r.id}">Observação</button> <button class="btn sm danger" data-dl="${r.id}">Excluir</button>`]], rows,
+    "Nenhum cliente se cadastrou ainda. O cadastro é feito no painel do cliente (endereço principal deste servidor).")}`;
+  view.onclick = async e => {
+    const d = e.target.dataset;
+    if (d.ap && confirm("Aprovar este cliente? Ele passa a ver todos os anúncios.")) { await api(`/clients/${d.ap}`, {method: "PATCH", body: {status: "aprobado"}}); toast("Cliente aprovado"); }
+    else if (d.bl && confirm("Bloquear este cliente? Ele perde o acesso na hora.")) { await api(`/clients/${d.bl}`, {method: "PATCH", body: {status: "bloqueado"}}); toast("Cliente bloqueado"); }
+    else if (d.nt) { const r = rows.find(x => x.id == d.nt); const n = prompt("Observação (ex.: pagou 20€ por Bizum em 05/12)", r.notes || ""); if (n === null) return; await api(`/clients/${d.nt}`, {method: "PATCH", body: {notes: n}}); }
+    else if (d.dl && confirm("Excluir este cliente? Não dá para desfazer.")) { await api(`/clients/${d.dl}`, {method: "DELETE"}); }
+    else return;
+    VIEWS.clientes(); refreshBadge();
+  };
+};
+
 window.closeModal = closeModal;
-boot();
+setupMode().then(boot);

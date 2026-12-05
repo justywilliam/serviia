@@ -1,0 +1,293 @@
+"""SERVIA Home — clientes (quem paga para ver os anúncios).
+Cadastro → fica "pendiente" → o administrador aprova no painel (depois do pagamento) → o cliente vê os anúncios.
+Sessão própria (cookie sh_cliente), separada dos usuários do painel administrativo."""
+import hashlib
+import re
+import secrets
+import time
+from datetime import datetime, timedelta, timezone
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+
+from . import auth, config, db
+from .dates import start_of_day_utc
+
+COOKIE = "sh_cliente"
+SESSION_DAYS = 30
+STATUS = ("pendiente", "aprobado", "bloqueado")
+
+SCHEMA = [
+    """CREATE TABLE IF NOT EXISTS clients (
+      id {PK}, name TEXT NOT NULL, phone TEXT, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL,
+      status TEXT DEFAULT 'pendiente', notes TEXT, created_at TEXT, approved_at TEXT, last_login TEXT)""",
+    """CREATE TABLE IF NOT EXISTS client_sessions (
+      id {PK}, token_hash TEXT UNIQUE NOT NULL, client_id BIGINT NOT NULL, created_at TEXT, expires_at TEXT)""",
+]
+
+
+def init_schema():
+    with db.connect() as con:
+        cur = con.cursor()
+        for stmt in SCHEMA:
+            cur.execute(stmt.format(PK=db.PK))
+
+
+def J(data, status=200):
+    return JSONResponse(data, status_code=status)
+
+
+async def body(request):
+    try:
+        return await request.json()
+    except Exception:
+        return {}
+
+
+def _h(token):
+    return hashlib.sha256((config.SECRET_KEY + "cli:" + token).encode()).hexdigest()
+
+
+# ---------------------------------------------------------------- validação
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", re.I)
+
+
+def password_problems(pw):
+    """Contraseña fuerte: 8+ caracteres, mayúscula, minúscula, número y símbolo."""
+    probs = []
+    if len(pw or "") < 8:
+        probs.append("min8")
+    if not re.search(r"[A-Z]", pw or ""):
+        probs.append("mayus")
+    if not re.search(r"[a-z]", pw or ""):
+        probs.append("minus")
+    if not re.search(r"\d", pw or ""):
+        probs.append("numero")
+    if not re.search(r"[^A-Za-z0-9]", pw or ""):
+        probs.append("simbolo")
+    return probs
+
+
+def clean_phone(p):
+    d = re.sub(r"[^\d+]", "", p or "")
+    return d if len(re.sub(r"\D", "", d)) >= 9 else None
+
+
+# limite simples contra tentativas repetidas (por IP)
+_ATTEMPTS = {}
+
+
+def _too_many(ip, limit=10, window=900):
+    now = time.time()
+    lst = [t for t in _ATTEMPTS.get(ip, []) if now - t < window]
+    _ATTEMPTS[ip] = lst
+    return len(lst) >= limit
+
+
+def _fail(ip):
+    _ATTEMPTS.setdefault(ip, []).append(time.time())
+
+
+# ---------------------------------------------------------------- sessão
+def client_from_request(request):
+    tok = request.cookies.get(COOKIE)
+    if not tok:
+        return None
+    s = db.one("SELECT * FROM client_sessions WHERE token_hash=?", (_h(tok),))
+    if not s or s["expires_at"] < datetime.now(timezone.utc).isoformat():
+        return None
+    return db.one("SELECT id, name, phone, email, status, created_at FROM clients WHERE id=?", (s["client_id"],))
+
+
+def need_client(fn):
+    async def wrapper(request: Request):
+        c = client_from_request(request)
+        if not c:
+            return J({"error": "no_auth"}, 401)
+        if c["status"] != "aprobado":
+            return J({"error": c["status"]}, 403)
+        request.state.client = c
+        return await fn(request)
+    return wrapper
+
+
+def _new_session(cid):
+    tok = secrets.token_urlsafe(32)
+    exp = (datetime.now(timezone.utc) + timedelta(days=SESSION_DAYS)).isoformat()
+    db.insert("client_sessions", {"token_hash": _h(tok), "client_id": cid, "created_at": db.now_iso(), "expires_at": exp})
+    return tok
+
+
+def _with_cookie(data, tok):
+    r = J(data)
+    r.set_cookie(COOKIE, tok, httponly=True, samesite="lax", max_age=SESSION_DAYS * 86400)
+    return r
+
+
+# ---------------------------------------------------------------- rotas do cliente
+async def register(request):
+    ip = request.client.host if request.client else "?"
+    if _too_many(ip, limit=8):
+        return J({"error": "demasiados_intentos"}, 429)
+    b = await body(request)
+    name = " ".join((b.get("nombre") or "").split())[:120]
+    email = (b.get("email") or "").strip().lower()[:160]
+    phone = clean_phone(b.get("telefono"))
+    pw = b.get("password") or ""
+    errs = {}
+    if len(name) < 5 or " " not in name:
+        errs["nombre"] = "nombre_completo"
+    if not EMAIL_RE.match(email):
+        errs["email"] = "email_invalido"
+    if not phone:
+        errs["telefono"] = "telefono_invalido"
+    probs = password_problems(pw)
+    if probs:
+        errs["password"] = probs
+    if errs:
+        return J({"error": "datos_invalidos", "fields": errs}, 400)
+    if db.one("SELECT id FROM clients WHERE email=?", (email,)):
+        _fail(ip)
+        return J({"error": "email_existe"}, 409)
+    cid = db.insert("clients", {"name": name, "email": email, "phone": phone, "password_hash": auth.hash_password(pw),
+                                "status": "pendiente", "created_at": db.now_iso()})
+    db.log("info", "clientes", f"Novo cadastro de cliente: {name} ({email}) — aguardando aprovação")
+    return _with_cookie({"ok": True, "status": "pendiente"}, _new_session(cid))
+
+
+async def login(request):
+    ip = request.client.host if request.client else "?"
+    if _too_many(ip):
+        return J({"error": "demasiados_intentos"}, 429)
+    b = await body(request)
+    c = db.one("SELECT * FROM clients WHERE email=?", ((b.get("email") or "").strip().lower(),))
+    if not c or not auth.check_password(b.get("password") or "", c["password_hash"]):
+        _fail(ip)
+        return J({"error": "credenciales"}, 401)
+    if c["status"] == "bloqueado":
+        return J({"error": "bloqueado"}, 403)
+    db.update("clients", c["id"], {"last_login": db.now_iso()})
+    return _with_cookie({"ok": True, "status": c["status"]}, _new_session(c["id"]))
+
+
+async def logout(request):
+    tok = request.cookies.get(COOKIE)
+    if tok:
+        db.execute("DELETE FROM client_sessions WHERE token_hash=?", (_h(tok),))
+    r = J({"ok": True})
+    r.delete_cookie(COOKIE)
+    return r
+
+
+async def me(request):
+    c = client_from_request(request)
+    if not c:
+        return J({"error": "no_auth"}, 401)
+    return J(c)
+
+
+async def cities(request):
+    from .home import cities_for_panel
+    return J(cities_for_panel())
+
+
+TYPES = {"habitacion": ["home-quarto"], "estudio": ["home-estudio"], "1": ["home-1"], "2": ["home-2"],
+         "3": ["home-3"], "4": ["home-4"], "piso": ["home-outros"]}
+
+
+@need_client
+async def listings(request):
+    """Anúncios para o cliente: só particulares com telefone, texto original (em espanhol), sem link."""
+    from .home import city_label
+    p = request.query_params
+    where = ["COALESCE(module,'servicos')='home'", "phone IS NOT NULL", "phone<>''",
+             "(published_at>=? OR (published_at IS NULL AND discovered_at>=?))"]
+    since = start_of_day_utc(int(p.get("dias") or 14) - 1).isoformat()
+    args = [since, since]
+    if p.get("ciudad"):
+        where.append("location_name=?")
+        args.append(p["ciudad"])
+    if p.get("tipo") in TYPES:
+        cats = TYPES[p["tipo"]]
+        where.append(f"category_slug IN ({','.join('?' * len(cats))})")
+        args += cats
+    if (p.get("precio_max") or "").isdigit():
+        where.append("price IS NOT NULL AND price<=?")
+        args.append(int(p["precio_max"]))
+    if p.get("q"):
+        where.append("LOWER(text) LIKE ?")
+        args.append(f"%{p['q'].lower()[:60]}%")
+    w = " AND ".join(where)
+    size = 24
+    page = max(1, int(p.get("page") or 1))
+    order = {"precio_asc": "price IS NULL, price ASC", "precio_desc": "price IS NULL, price DESC"}.get(
+        p.get("orden"), "COALESCE(published_at, discovered_at) DESC")
+    total = db.scalar(f"SELECT COUNT(*) AS n FROM opportunities WHERE {w}", args)
+    rows = db.query(f"SELECT id, category_slug, location_name, price, rooms, rental_term, text, phone, author_name, "
+                    f"published_at, discovered_at FROM opportunities WHERE {w} ORDER BY {order} LIMIT ? OFFSET ?",
+                    args + [size, (page - 1) * size])
+    for r in rows:
+        r["ciudad"] = city_label(r.pop("location_name"))
+        r["text"] = re.sub(r"\n?Tel[eé]fono: [^\n]*", "", r["text"] or "").strip()
+        # só o primeiro nome de quem anunciou
+        r["author_name"] = (r["author_name"] or "").split(" ")[0][:30] or None
+    counts = {r["k"]: r["n"] for r in db.query(
+        "SELECT location_name AS k, COUNT(*) AS n FROM opportunities WHERE COALESCE(module,'servicos')='home' "
+        "AND phone IS NOT NULL AND phone<>'' AND (published_at>=? OR (published_at IS NULL AND discovered_at>=?)) "
+        "GROUP BY location_name", (since, since))}
+    return J({"total": total, "page": page, "size": size, "items": rows, "por_ciudad": counts})
+
+
+# ---------------------------------------------------------------- administrador
+def _admin(request):
+    u = auth.user_from_session(request.cookies.get("sv_session"))
+    return u if u and u["role"] == "admin" else None
+
+
+async def admin_list(request):
+    if not _admin(request):
+        return J({"error": "sem permissão"}, 403)
+    return J(db.query("SELECT id, name, phone, email, status, notes, created_at, approved_at, last_login FROM clients "
+                      "ORDER BY CASE status WHEN 'pendiente' THEN 0 WHEN 'aprobado' THEN 1 ELSE 2 END, id DESC"))
+
+
+async def admin_item(request):
+    u = _admin(request)
+    if not u:
+        return J({"error": "sem permissão"}, 403)
+    cid = int(request.path_params["id"])
+    c = db.one("SELECT * FROM clients WHERE id=?", (cid,))
+    if not c:
+        return J({"error": "não encontrado"}, 404)
+    if request.method == "DELETE":
+        db.execute("DELETE FROM client_sessions WHERE client_id=?", (cid,))
+        db.delete("clients", cid)
+        db.log("info", "clientes", f"Cliente {c['email']} excluído por {u['username']}")
+        return J({"ok": True})
+    b = await body(request)
+    upd = {}
+    if b.get("status") in STATUS:
+        upd["status"] = b["status"]
+        if b["status"] == "aprobado" and c["status"] != "aprobado":
+            upd["approved_at"] = db.now_iso()
+        if b["status"] == "bloqueado":
+            db.execute("DELETE FROM client_sessions WHERE client_id=?", (cid,))
+    if "notes" in b:
+        upd["notes"] = (b.get("notes") or "")[:500]
+    if upd:
+        db.update("clients", cid, upd)
+        db.log("info", "clientes", f"Cliente {c['email']}: {upd} por {u['username']}")
+    return J({"ok": True})
+
+
+routes = [
+    Route("/api/c/register", register, methods=["POST"]),
+    Route("/api/c/login", login, methods=["POST"]),
+    Route("/api/c/logout", logout, methods=["POST"]),
+    Route("/api/c/me", me),
+    Route("/api/c/ciudades", cities),
+    Route("/api/c/anuncios", listings),
+    Route("/api/clients", admin_list),
+    Route("/api/clients/{id:int}", admin_item, methods=["PATCH", "DELETE"]),
+]

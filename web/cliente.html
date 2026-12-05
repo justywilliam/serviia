@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SERVIA Home — Alquileres directos con el propietario</title>
+<meta name="description" content="Alquileres sin la burocracia de las inmobiliarias. Negocia directamente con el propietario.">
+<link rel="icon" type="image/png" href="/static/img/servia-home-icon.png">
+<link rel="stylesheet" href="/static/cliente.css">
+</head>
+<body>
+
+<!-- barra superior: logo + idiomas -->
+<header class="bar">
+  <div class="bar-in">
+    <a class="brand" href="/"><img src="/static/img/servia-home-logo-900.png" alt="SERVIA Home"></a>
+    <div class="bar-right">
+      <div class="langs" role="group" aria-label="Idioma">
+        <button class="flag" data-lang="es" title="Español" aria-label="Español">
+          <svg viewBox="0 0 30 20"><rect width="30" height="20" fill="#AA151B"/><rect y="5" width="30" height="10" fill="#F1BF00"/></svg></button>
+        <button class="flag" data-lang="pt" title="Português" aria-label="Português">
+          <svg viewBox="0 0 30 20"><rect width="30" height="20" fill="#009C3B"/><path d="M15 2.2 27.4 10 15 17.8 2.6 10z" fill="#FFDF00"/><circle cx="15" cy="10" r="4.6" fill="#002776"/><path d="M10.6 9.1c3-.9 6.3-.5 8.9 1.1" stroke="#fff" stroke-width=".8" fill="none"/></svg></button>
+        <button class="flag" data-lang="en" title="English" aria-label="English">
+          <svg viewBox="0 0 30 20"><rect width="30" height="20" fill="#fff"/><g fill="#B22234"><rect width="30" height="1.54"/><rect y="3.08" width="30" height="1.54"/><rect y="6.15" width="30" height="1.54"/><rect y="9.23" width="30" height="1.54"/><rect y="12.31" width="30" height="1.54"/><rect y="15.38" width="30" height="1.54"/><rect y="18.46" width="30" height="1.54"/></g><rect width="13" height="10.77" fill="#3C3B6E"/></svg></button>
+      </div>
+      <div class="me hidden" id="meBox"><span id="meName"></span><button class="link" id="logout" data-i18n="salir">Salir</button></div>
+    </div>
+  </div>
+</header>
+
+<!-- acesso: entrar / criar conta -->
+<section id="vAuth" class="auth hidden">
+  <div class="auth-in">
+    <div class="pitch">
+      <h1 data-i18n="lema">Alquileres sin la burocracia de las inmobiliarias</h1>
+      <p class="lead" data-i18n="lema2">Sin comisiones abusivas. Aquí negocias directamente con el propietario.</p>
+      <ul class="perks">
+        <li><span class="ic">✓</span><span data-i18n="perk1">Solo anuncios de particulares, sin agencias</span></li>
+        <li><span class="ic">✓</span><span data-i18n="perk2">Teléfono del propietario en cada anuncio</span></li>
+        <li><span class="ic">✓</span><span data-i18n="perk3">Habitaciones, estudios y pisos, actualizados cada día</span></li>
+        <li><span class="ic">✓</span><span data-i18n="perk4">22 ciudades de España</span></li>
+      </ul>
+    </div>
+    <div class="card auth-card">
+      <div class="tabs"><button class="tab on" data-tab="login" data-i18n="entrar">Entrar</button><button class="tab" data-tab="reg" data-i18n="crear">Crear cuenta</button></div>
+      <form id="fLogin" class="form" autocomplete="on">
+        <label><span data-i18n="email">Correo electrónico</span><input name="email" type="email" autocomplete="email" required></label>
+        <label><span data-i18n="pass">Contraseña</span><input name="password" type="password" autocomplete="current-password" required></label>
+        <button class="btn primary" type="submit" data-i18n="entrar">Entrar</button>
+        <p class="err" id="loginErr"></p>
+      </form>
+      <form id="fReg" class="form hidden" autocomplete="on">
+        <label><span data-i18n="nombre">Nombre completo</span><input name="nombre" autocomplete="name" required></label>
+        <label><span data-i18n="tel">Teléfono</span><input name="telefono" type="tel" autocomplete="tel" placeholder="+34 600 000 000" required></label>
+        <label><span data-i18n="email">Correo electrónico</span><input name="email" type="email" autocomplete="email" required></label>
+        <label><span data-i18n="pass">Contraseña</span><input name="password" type="password" autocomplete="new-password" required></label>
+        <ul class="rules" id="rules">
+          <li data-r="min8" data-i18n="r_min8">Mínimo 8 caracteres</li>
+          <li data-r="mayus" data-i18n="r_mayus">Una letra mayúscula</li>
+          <li data-r="minus" data-i18n="r_minus">Una letra minúscula</li>
+          <li data-r="numero" data-i18n="r_numero">Un número</li>
+          <li data-r="simbolo" data-i18n="r_simbolo">Un símbolo (!@#$…)</li>
+        </ul>
+        <label><span data-i18n="pass2">Repite la contraseña</span><input name="password2" type="password" autocomplete="new-password" required></label>
+        <button class="btn primary" type="submit" data-i18n="crear">Crear cuenta</button>
+        <p class="err" id="regErr"></p>
+      </form>
+    </div>
+  </div>
+</section>
+
+<!-- cadastro aguardando aprovação -->
+<section id="vPending" class="pending hidden">
+  <div class="card pend-card">
+    <div class="pend-ic">⏳</div>
+    <h2 data-i18n="pend_t">Tu cuenta está en revisión</h2>
+    <p data-i18n="pend_p">Hemos recibido tu registro. En cuanto confirmemos el pago, activaremos tu acceso y podrás ver todos los anuncios.</p>
+    <button class="btn" id="pendCheck" data-i18n="pend_b">Comprobar de nuevo</button>
+  </div>
+</section>
+
+<!-- anúncios -->
+<section id="vApp" class="app hidden">
+  <div class="hero">
+    <div class="hero-in">
+      <h1 data-i18n="lema">Alquileres sin la burocracia de las inmobiliarias</h1>
+      <p data-i18n="lema2">Sin comisiones abusivas. Aquí negocias directamente con el propietario.</p>
+    </div>
+  </div>
+  <div class="filters">
+    <div class="filters-in">
+      <label class="f-city"><span data-i18n="ciudad">Ciudad</span><select id="fCity"></select></label>
+      <div class="f-types" id="fTypes" role="group"></div>
+      <label class="f-price"><span data-i18n="pmax">Precio máx. (€/mes)</span><input id="fPrice" type="number" min="0" step="50" placeholder="—"></label>
+      <label class="f-order"><span data-i18n="orden">Ordenar</span><select id="fOrder">
+        <option value="" data-i18n="o_rec">Más recientes</option>
+        <option value="precio_asc" data-i18n="o_pasc">Precio: menor a mayor</option>
+        <option value="precio_desc" data-i18n="o_pdesc">Precio: mayor a menor</option></select></label>
+      <label class="f-q"><span data-i18n="buscar">Buscar</span><input id="fQ" data-i18n-ph="buscar_ph" placeholder="amueblado, terraza, gastos incluidos…"></label>
+    </div>
+  </div>
+  <main class="results">
+    <div class="res-head"><h2 id="resTitle"></h2><span id="resCount" class="muted"></span></div>
+    <div id="grid" class="grid"></div>
+    <div id="pager" class="pager"></div>
+  </main>
+</section>
+
+<footer class="foot"><span>© SERVIA Home</span><span class="muted" data-i18n="foot">Los anuncios se muestran en su idioma original.</span></footer>
+<div id="toast" class="toast hidden"></div>
+<script src="/static/cliente.js"></script>
+</body>
+</html>

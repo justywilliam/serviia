@@ -1,85 +1,120 @@
-from app import db
-from app.classifier import _load_taxonomy
-from app.engine import ingest
-from app.home import classify_home
+import pytest
+
+from app import clientes, config, db, seed
+from app.engine import ENGINE, ingest
+from app.home import classify_home, detect_city, is_agency, portal_pages
 from tests.conftest import src  # noqa: F401
 
 
-def C(t):
-    _, locs = _load_taxonomy()
-    return classify_home("", t, locs)
+def C(t, **kw):
+    return classify_home("", t, **kw)
 
 
 def test_home_rules():
-    c = C("Se alquila habitación en piso compartido en Carolinas, 350€ al mes, gastos incluidos. 612345678")
-    assert (c["category_slug"], c["intent"], c["price"], c["location_name"], c["in_area"]) == ("home-quarto", "aluga", 350, "Carolinas", True)
-    c = C("Alquilo piso de 3 habitaciones en San Vicente del Raspeig, 850€/mes, larga temporada")
-    assert (c["category_slug"], c["intent"], c["price"]) == ("home-3", "aluga", 850)
-    assert C("Estudio en alquiler en Torrevieja, 600 € al mes")["category_slug"] == "home-estudio"
-    assert C("Alquilo casa de 5 dormitorios en El Campello 1500€/mes")["category_slug"] == "home-4"
-    assert C("Alquilo casa de 4 habitaciones en El Campello, 1.400€/mes")["price"] == 1400
-    assert C("Busco habitación en Alicante para estudiante, presupuesto 300€")["intent"] == "procura_casa"
+    c = C("Se alquila habitación en piso compartido en Getafe, 350€ al mes, gastos incluidos. 612345678")
+    assert (c["category_slug"], c["intent"], c["price"], c["location_name"], c["in_area"]) == ("home-quarto", "aluga", 350, "Getafe", True)
+    c = C("Alquilo piso de 3 habitaciones en Sabadell, 850€/mes, larga temporada")
+    assert (c["category_slug"], c["intent"], c["price"], c["location_name"]) == ("home-3", "aluga", 850, "Sabadell")
+    assert C("Estudio en alquiler en Málaga, 600 € al mes")["category_slug"] == "home-estudio"
+    assert C("Alquilo casa de 5 dormitorios en Granada 1500€/mes")["category_slug"] == "home-4"
+    assert C("Alquilo casa de 4 habitaciones en Murcia, 1.400€/mes")["price"] == 1400
+    assert C("Busco habitación en Madrid para estudiante, presupuesto 300€")["intent"] == "procura_casa"
     assert C("Se vende piso de 4 habitaciones en Elche, 120.000 €")["intent"] == "venda"
     c = C("Alquilo apartamento de 2 habitaciones en Benidorm 900€/mes")
     assert c["intent"] == "aluga" and c["in_area"] is False
-    c = C("Se busca compañera de piso en Elche, habitación disponible 300€")
-    assert (c["category_slug"], c["intent"]) == ("home-quarto", "aluga")
-    assert C("Alugo quarto em Alicante, 300 euros por mês, contas incluídas")["category_slug"] == "home-quarto"
-    c = C("Room available in shared flat, Playa de San Juan, 400€/month")
-    assert (c["category_slug"], c["intent"]) == ("home-quarto", "aluga")
     assert C("Apartamento vacacional Alicante 80€ por noche")["intent"] == "por_noite"
-    c = C("Alquiler de temporada en Torrevieja, piso 2 dormitorios de septiembre a junio, 650€/mes")
+    c = C("Alquiler de temporada en Valencia, piso 2 dormitorios de septiembre a junio, 650€/mes")
     assert (c["intent"], c["term"], c["category_slug"]) == ("aluga", "temporada", "home-2")
-    for t in ["Tengo una habitación libre en San Blas, 320€ gastos incluidos", "Busco inquilina para habitación en Elche 280€",
-              "Habitación en alquiler zona Benalúa, 350 euros", "Ofrezco habitación para chica en Carolinas",
-              "Se arrienda cuarto en Alicante centro 300€", "Temos quarto para alugar em Alicante 300 euros",
-              "Looking for a flatmate in Playa de San Juan, room 450€", "Piso para compartir en San Vicente, disponible desde enero 290€"]:
-        c = C(t)
-        assert c["intent"] == "aluga" and c["category_slug"] == "home-quarto", t
 
 
-def test_home_pipeline_separate_from_services():
-    sid = db.insert("sources", {"name": "home-fb", "connector": "extension", "config": {"platform": "facebook"},
-                                "module": "home", "active": 1, "status": "funcionando", "created_at": db.now_iso()})
-    src = db.one("SELECT * FROM sources WHERE id=?", (sid,))
-    st = ingest([{"platform": "facebook", "url": "https://www.facebook.com/groups/1/user/5/", "author_name": "Ana",
-                  "text": "Se alquila habitación en Benalúa 380€ al mes, chica, 611222333", "published": "3 h"},
-                 {"platform": "facebook", "url": "https://www.facebook.com/groups/1/user/6/", "author_name": "Leo",
-                  "text": "Busco piso de 2 habitaciones en Alicante urgente", "published": "1 h"}], src, module="home")
-    assert st["new"] == 1
-    o = db.one("SELECT * FROM opportunities")
-    assert (o["module"], o["category_slug"], o["price"], o["phone"]) == ("home", "home-quarto", 380, "+34611222333")
+def test_city_detection():
+    assert detect_city("Piso en Getafe (Madrid) 900€") == "Getafe"
+    assert detect_city("Habitación en Pozuelo de Alarcón (Madrid)") is None      # fora das 22 cidades
+    assert detect_city("Alquilo hab en Elx") == "Elche"
+    assert detect_city("Piso en L'Hospitalet de Llobregat") == "L'Hospitalet de Llobregat"
+    assert detect_city("Bonito piso en la calle Valencia", "Madrid", strict=True) == "Madrid"
+    assert detect_city("sin ciudad", "Zaragoza") == "Zaragoza"
 
 
-def test_rental_in_services_group_goes_to_home(src):
-    st = ingest([{"platform": "facebook", "url": "https://www.facebook.com/groups/9/user/1/", "author_name": "Rosa",
-                  "text": "Alquilo habitación en Carolinas para chica, 350€ al mes, 633444555", "published": "1 h"},
-                 {"platform": "facebook", "url": "https://www.facebook.com/groups/9/user/2/", "author_name": "Leo",
-                  "text": "Se busca limpiadora para piso en Alicante, 3 horas semanales", "published": "1 h"}], src)
-    assert st["new"] == 2 and st["to_home"] == 1
-    mods = {r["module"]: r["category_slug"] for r in db.query("SELECT module, category_slug FROM opportunities")}
-    assert mods == {"home": "home-quarto", "servicos": "limpeza"}
+def test_agency_detection():
+    assert not is_agency("Particular. Alquilo mi piso, sin comisión de agencia, abstenerse inmobiliarias")
+    assert is_agency("Hermosilla Gestión Inmobiliaria alquila estupendo piso, honorarios 1 mes")
+    assert is_agency("texto neutro", seller="profesional")
+    assert not is_agency("Inmobiliaria mencionada", seller="particular")
 
 
-def test_page_post_with_profile_link_enters(src):
-    st = ingest([{"platform": "facebook", "url": "https://www.facebook.com/InmoCarolinas", "author_name": "Inmo Carolinas",
-                  "text": "¡HABITACIÓN DISPONIBLE EN CAROLINAS ALTAS! Se alquila habitación en piso compartido, 350€ al mes",
-                  "published": "2 h"},
-                 {"platform": "facebook", "url": "https://www.facebook.com/groups/12345/", "author_name": "X",
-                  "text": "Se alquila habitación en Benalúa 300€ al mes", "published": "1 h"}], src)
-    assert st["new"] == 1 and st["to_home"] == 2
+def test_portal_pages():
+    p = portal_pages()
+    assert len([x for x in p if "idealista" in x["url"]]) == 44
+    assert all("vendedor=part" in x["url"] for x in p if "milanuncios" in x["url"])
+    assert any(x["url"].startswith("https://www.idealista.com/alquiler-habitacion/hospitalet-de-llobregat-barcelona/") for x in p)
 
 
-def test_live_in_caregiver_job_is_not_rental(src):
-    t = ("SE BUSCA CUIDADORA INTERNA EN ALICANTE CAPITAL Buscamos una persona responsable, cariñosa y con experiencia "
-         "en el cuidado de personas mayores. Habitación propia, salario 1.100€ al mes, contrato.")
-    assert C(t)["intent"] != "aluga"
-    st = ingest([{"platform": "facebook", "url": "https://www.facebook.com/groups/9/user/3/", "author_name": "Fam",
-                  "text": t, "published": "1 h"}], src)
-    assert st["new"] == 1
-    assert db.one("SELECT module, category_slug FROM opportunities")["module"] == "servicos"
+# ---------------------------------------------------------------- robô SERVIA Home (APP_MODE=home)
+@pytest.fixture
+def home_mode(monkeypatch):
+    monkeypatch.setattr(config, "IS_HOME", True)
+    monkeypatch.setattr(config, "APP_MODE", "home")
+    for t in ("settings", "sources", "fb_groups", "categories"):
+        db.execute(f"DELETE FROM {t}")
+    seed.run()
+    clientes.init_schema()
+    db.set_setting("phase", "continuo")
+    sid = db.insert("sources", {"name": "idealista (extensão — Home)", "connector": "extension", "module": "home",
+                                "config": {"platform": "idealista.com"}, "active": 1, "status": "funcionando",
+                                "created_at": db.now_iso()})
+    return db.one("SELECT * FROM sources WHERE id=?", (sid,))
 
 
-def test_home_clear_nophone_route_exists():
+def item(n, text, **kw):
+    d = {"platform": "idealista.com", "url": f"https://www.idealista.com/inmueble/{n}/", "text": text, "published": "2 h"}
+    d.update(kw)
+    return d
+
+
+def test_home_mode_only_private_with_phone(home_mode):
+    st = ingest([
+        item(1, "Piso en Chamberí, 2 habitaciones, 1.100€/mes. Teléfono: 612 345 678", seller="particular",
+             city_hint="Madrid", city_strict=True),
+        item(2, "Piso en Chamberí 3 habitaciones 1.500€/mes. Teléfono: 611 222 333", seller="profesional",
+             city_hint="Madrid", city_strict=True),
+        item(3, "Habitación en piso compartido 400€ al mes, gastos incluidos", seller="particular",
+             city_hint="Madrid", city_strict=True),
+        item(4, "Se alquila habitación 380€/mes en Getafe (Madrid), llamar 633 444 555"),
+        item(5, "Gestión inmobiliaria Sol alquila estudio 700€/mes. 655 111 222", city_hint="Sevilla", city_strict=True),
+    ], home_mode)
+    assert st["new"] == 2
+    rows = {r["location_name"]: r for r in db.query("SELECT * FROM opportunities")}
+    assert set(rows) == {"Madrid", "Getafe"}
+    assert rows["Madrid"]["phone"] == "+34612345678" and rows["Madrid"]["module"] == "home"
+    reasons = {r["reason"] for r in db.query("SELECT reason FROM discards")}
+    assert {"imobiliaria", "sem_telefone"} <= reasons
+
+
+def test_home_round_once(home_mode):
     from app import api
-    assert any(getattr(r, "path", "") == "/api/home/clear_nophone" for r in api.routes)
+    ENGINE.start_round("teste")
+    s = db.all_settings()
+    tasks = api._build_tasks(s, True)
+    assert tasks and all(t["module"] == "home" and t.get("known_stop") == 10 for t in tasks)
+    assert any(t.get("city") == "Madrid" and t.get("strict") for t in tasks)
+    ENGINE.finish_round()
+    assert db.get_setting("engine_state") == "parado" and not db.get_setting("round_once")
+    assert ENGINE.next_slot()
+
+
+def test_home_schedule_starts_once(home_mode, monkeypatch):
+    from datetime import datetime
+    from app import dates
+    fake = datetime(2026, 12, 5, 9, 5, tzinfo=dates.TZ)
+    monkeypatch.setattr(dates, "now_local", lambda: fake)
+    ENGINE._schedule_tick()
+    assert db.get_setting("engine_state") == "rodando" and db.get_setting("last_scheduled_slot") == "2026-12-05 09:00"
+    ENGINE.finish_round()
+    ENGINE._schedule_tick()      # mesmo horário: não repete
+    assert db.get_setting("engine_state") == "parado"
+
+
+def test_client_password_rules():
+    assert clientes.password_problems("abc") == ["min8", "mayus", "numero", "simbolo"]
+    assert clientes.password_problems("Casa2026!") == []

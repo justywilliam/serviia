@@ -12,6 +12,26 @@ repetido ou propaganda, e organiza tudo num painel.
 
 A análise técnica completa está em `docs/ANALISE_TECNICA.md`.
 
+## Dois robôs no mesmo servidor
+
+| Robô | Porta | Banco | O que faz |
+|---|---|---|---|
+| **SERVIA Serviços** | 8000 | PostgreSQL (`.env`) | pedidos de serviço (parado por enquanto) |
+| **SERVIA Home** | 8001 | `data/home.db` (SQLite) | aluguéis de particulares em 22 cidades, com painel do cliente |
+
+O mesmo código roda nos dois; a variável `APP_MODE=home` liga o SERVIA Home. O serviço `serviia-home` é criado
+sozinho (`scripts/post_update.sh`) na primeira vez que o SERVIA Serviços sobe com esta versão, e o **Atualizar sistema**
+de qualquer um dos painéis atualiza e reinicia os dois.
+
+SERVIA Home:
+- `http://IP:8001/` — painel do cliente (espanhol, com bandeiras PT/EN): cadastro, aguarda aprovação, vê os anúncios.
+- `http://IP:8001/admin` — administrador: visão geral, **Clientes** (aprovar depois do pagamento), fontes, grupos,
+  extensão, configurações. `http://IP:8001/admin/anuncios` — todos os anúncios encontrados.
+- Rodadas às 9h, 15h e 20h (Espanha). A 1ª rodada busca a última semana; as seguintes param numa lista depois de
+  10 anúncios já conhecidos seguidos.
+- Só entram anúncios de **particulares** e **com telefone** (a extensão entra no anúncio e clica em "Ver teléfono"/"Llamar").
+- Extensão própria: `web/serviia-home-extensao.zip` (ícone "SH" vermelho), gerada por `python scripts/build_extensions.py`.
+
 ## Instalar no VPS (Ubuntu / Contabo)
 
 ```bash
