@@ -58,7 +58,7 @@ const T = {
     f1_q: "¿Los anuncios son de particulares?",
     f1_a: "Sí. Solo mostramos anuncios publicados por propietarios particulares. Los anuncios de inmobiliarias y agencias se descartan.",
     f2_q: "¿Cómo activo mi cuenta?",
-    f2_a: "Después de registrarte, escríbenos por WhatsApp. Te explicamos el precio, realizas el pago y activamos tu acceso.",
+    f2_a: "Crea tu cuenta, elige tu plan y paga con Bizum, Wise o Revolut. Escríbenos por WhatsApp para confirmar el pago y activamos tu acceso en el momento.",
     f3_q: "¿Cada cuánto hay anuncios nuevos?",
     f3_a: "Buscamos anuncios nuevos tres veces al día, todos los días.",
     f4_q: "¿Todos los anuncios tienen teléfono?",
@@ -81,6 +81,22 @@ const T = {
     alq_ok: "Gracias por avisar. Ya no verás este anuncio.",
     ref_none: "No hay ningún anuncio con esa referencia.",
     ciudades: "Ciudades",
+    pr_t: "Precios",
+    pr_s: "Un solo pago, sin permanencia ni renovación automática. IVA incluido.",
+    pr_pago: "Pagas con",
+    pr_como: "Elige tu plan, escríbenos por WhatsApp para confirmar el pago y activamos tu cuenta en el momento.",
+    ver_precios: "Ver precios →",
+    mas_elegido: "Más elegido",
+    ahorras: "Ahorras {d} %",
+    por_mes: "{p} € al mes",
+    quiero: "Quiero este plan",
+    inc1: "Anuncios de particulares",
+    inc2: "Teléfono del propietario",
+    inc3: "22 ciudades",
+    inc4: "Anuncios nuevos 3 veces al día",
+    wa_plan: "Hola, quiero el plan de {m} de SERVIA Home ({p} €). ¿Cómo hago el pago?",
+    wa_plan_reg: "Hola, soy {n} ({e}). Quiero el plan de {m} de SERVIA Home ({p} €). ¿Cómo hago el pago?",
+    elige: "Elige tu plan y confirma el pago por WhatsApp:",
     soporte: "Hablar con soporte", hasta: d => `Acceso hasta ${d}`,
     venc_t: "Tu acceso ha caducado",
     venc_p: "Comprueba que tu mensualidad está al día. Si crees que es un error, contacta con nuestro soporte y lo resolvemos.",
@@ -140,7 +156,7 @@ const T = {
     f1_q: "Os anúncios são de particulares?",
     f1_a: "Sim. Só mostramos anúncios publicados por proprietários particulares. Os anúncios de imobiliárias são descartados.",
     f2_q: "Como ativo minha conta?",
-    f2_a: "Depois de se cadastrar, fale com a gente pelo WhatsApp. Explicamos o preço, você faz o pagamento e ativamos seu acesso.",
+    f2_a: "Crie sua conta, escolha seu plano e pague com Bizum, Wise ou Revolut. Fale com a gente pelo WhatsApp para confirmar o pagamento e ativamos seu acesso na hora.",
     f3_q: "Com que frequência aparecem anúncios novos?",
     f3_a: "Buscamos anúncios novos três vezes por dia, todos os dias.",
     f4_q: "Todos os anúncios têm telefone?",
@@ -163,6 +179,22 @@ const T = {
     alq_ok: "Obrigado por avisar. Você não verá mais este anúncio.",
     ref_none: "Nenhum anúncio com essa referência.",
     ciudades: "Cidades",
+    pr_t: "Preços",
+    pr_s: "Pagamento único, sem fidelidade nem renovação automática. IVA incluído.",
+    pr_pago: "Pague com",
+    pr_como: "Escolha seu plano, fale com a gente pelo WhatsApp para confirmar o pagamento e ativamos sua conta na hora.",
+    ver_precios: "Ver preços →",
+    mas_elegido: "Mais escolhido",
+    ahorras: "Economize {d} %",
+    por_mes: "{p} € por mês",
+    quiero: "Quero este plano",
+    inc1: "Anúncios de particulares",
+    inc2: "Telefone do proprietário",
+    inc3: "22 cidades",
+    inc4: "Anúncios novos 3 vezes por dia",
+    wa_plan: "Olá, quero o plano de {m} do SERVIA Home ({p} €). Como faço o pagamento?",
+    wa_plan_reg: "Olá, sou {n} ({e}). Quero o plano de {m} do SERVIA Home ({p} €). Como faço o pagamento?",
+    elige: "Escolha seu plano e confirme o pagamento pelo WhatsApp:",
     soporte: "Falar com o suporte", hasta: d => `Acesso até ${d}`,
     venc_t: "Seu acesso expirou",
     venc_p: "Confira se a sua mensalidade está em dia. Se isso for um engano, fale com o nosso suporte que resolvemos.",
@@ -222,7 +254,7 @@ const T = {
     f1_q: "Are the listings from private landlords?",
     f1_a: "Yes. We only show listings posted by private owners. Agency listings are filtered out.",
     f2_q: "How do I activate my account?",
-    f2_a: "After signing up, message us on WhatsApp. We tell you the price, you pay and we activate your access.",
+    f2_a: "Create your account, choose your plan and pay with Bizum, Wise or Revolut. Message us on WhatsApp to confirm the payment and we activate your access right away.",
     f3_q: "How often are there new listings?",
     f3_a: "We look for new listings three times a day, every day.",
     f4_q: "Do all listings have a phone number?",
@@ -245,6 +277,22 @@ const T = {
     alq_ok: "Thanks for letting us know. You won't see this listing again.",
     ref_none: "No listing with that reference.",
     ciudades: "Cities",
+    pr_t: "Pricing",
+    pr_s: "One-off payment, no commitment and no automatic renewal. VAT included.",
+    pr_pago: "Pay with",
+    pr_como: "Choose your plan, message us on WhatsApp to confirm your payment and we activate your account right away.",
+    ver_precios: "See pricing →",
+    mas_elegido: "Most popular",
+    ahorras: "Save {d} %",
+    por_mes: "{p} € per month",
+    quiero: "I want this plan",
+    inc1: "Private landlord listings",
+    inc2: "Owner's phone number",
+    inc3: "22 cities",
+    inc4: "New listings 3 times a day",
+    wa_plan: "Hi, I want the {m} SERVIA Home plan ({p} €). How do I pay?",
+    wa_plan_reg: "Hi, I'm {n} ({e}). I want the {m} SERVIA Home plan ({p} €). How do I pay?",
+    elige: "Choose your plan and confirm your payment on WhatsApp:",
     soporte: "Contact support", hasta: d => `Access until ${d}`,
     venc_t: "Your access has expired",
     venc_p: "Please check that your monthly payment is up to date. If you think this is a mistake, contact our support team.",
@@ -263,7 +311,40 @@ let CITIES = [], LAST = null, ME = null;
 const WA = "34622818963";
 const waLink = msg => `https://wa.me/${WA}?text=${encodeURIComponent(msg)}`;
 // Opiniões de clientes: só textos reais, autorizados pelo cliente. Formato: {nombre, pais, bandera, ciudad, texto}
-const OPINIONES = [];
+let OPINIONES = [];
+const FLAGS = {
+  es: '<svg viewBox="0 0 30 20"><rect width="30" height="20" fill="#AA151B"/><rect y="5" width="30" height="10" fill="#F1BF00"/></svg>',
+  br: '<svg viewBox="0 0 30 20"><rect width="30" height="20" fill="#009C3B"/><path d="M15 2.2 27.4 10 15 17.8 2.6 10z" fill="#FFDF00"/><circle cx="15" cy="10" r="4.6" fill="#002776"/></svg>',
+  dz: '<svg viewBox="0 0 30 20"><rect width="15" height="20" fill="#006233"/><rect x="15" width="15" height="20" fill="#fff"/><circle cx="15.5" cy="10" r="5" fill="#D21034"/><circle cx="16.8" cy="10" r="4" fill="#fff"/><path d="M17.2 10l3.2-1.1-2 2.7V8.2l2 2.7z" fill="#D21034"/></svg>',
+  ma: '<svg viewBox="0 0 30 20"><rect width="30" height="20" fill="#C1272D"/><path d="M15 5.5l1.1 3.4h3.5l-2.8 2.1 1 3.4-2.8-2.1-2.8 2.1 1-3.4-2.8-2.1h3.5z" fill="none" stroke="#006233" stroke-width=".9"/></svg>',
+};
+let PLANES = null;
+const MESES = {es: n => n === 1 ? "1 mes" : `${n} meses`, pt: n => n === 1 ? "1 mês" : `${n} meses`, en: n => n === 1 ? "1 month" : `${n} months`};
+const eur = v => (Math.round(v * 100) / 100).toLocaleString("es-ES", {maximumFractionDigits: 2});
+function planMsg(p) {
+  const m = MESES[LANG](p.meses);
+  return ME ? t("wa_plan_reg").replace("{n}", ME.name).replace("{e}", ME.email).replace("{m}", m).replace("{p}", eur(p.precio))
+            : t("wa_plan").replace("{m}", m).replace("{p}", eur(p.precio));
+}
+async function loadPlans() { if (!PLANES) PLANES = (await api("/planes")).d; return PLANES; }
+function renderPlans() {
+  if (!PLANES) return;
+  $("#promo").textContent = PLANES.promo || ""; $("#promo").classList.toggle("hidden", !PLANES.promo);
+  $("#plans").innerHTML = PLANES.planes.map(p => `<div class="plan ${p.destacado ? "top" : ""}">
+    ${p.destacado ? `<div class="tag-top">${esc(t("mas_elegido"))}</div>` : ""}
+    <h3>${esc(MESES[LANG](p.meses))}</h3>
+    <div class="old">${p.descuento ? eur(p.sin_descuento) + " €" : ""}</div>
+    <div class="pr">${eur(p.precio)}<small> €</small></div>
+    <div class="pm">${p.meses > 1 ? esc(t("por_mes").replace("{p}", eur(p.por_mes))) : "&nbsp;"}</div>
+    <div class="save ${p.descuento ? "" : "none"}">${p.descuento ? esc(t("ahorras").replace("{d}", p.descuento)) : ""}</div>
+    <ul><li>${esc(t("inc1"))}</li><li>${esc(t("inc2"))}</li><li>${esc(t("inc3"))}</li><li>${esc(t("inc4"))}</li></ul>
+    <a class="btn primary" target="_blank" rel="noopener" href="${waLink(planMsg(p))}">${esc(t("quiero"))}</a></div>`).join("");
+  $("#payMethods").innerHTML = (PLANES.pagos || []).map(x => `<span>${esc(x)}</span>`).join("");
+  // tela "em revisão": escolhe o plano e já abre o WhatsApp
+  $("#pendPlans").innerHTML = `<p style="margin:0 0 4px;color:var(--navy);font-weight:600">${esc(t("elige"))}</p>` + PLANES.planes.map(p =>
+    `<a class="pmini ${p.destacado ? "top" : ""}" target="_blank" rel="noopener" href="${waLink(planMsg(p))}"><b>${esc(MESES[LANG](p.meses))}${p.descuento ? `<em>-${p.descuento} %</em>` : ""}</b><span>${eur(p.precio)} € →</span></a>`).join("");
+}
+
 
 function toast(m) { const e = $("#toast"); e.textContent = m; e.classList.remove("hidden"); clearTimeout(e._h); e._h = setTimeout(() => e.classList.add("hidden"), 3200); }
 async function api(path, opt = {}) {
@@ -283,6 +364,7 @@ function applyLang() {
   if (LAST) renderList(LAST);
   if (ME && ME.status !== "aprobado") renderState();
   waTexts();
+  renderPlans();
 }
 $$(".flag").forEach(b => b.onclick = () => { LANG = b.dataset.lang; try { localStorage.setItem("sh_lang", LANG); } catch {} applyLang(); });
 
@@ -295,12 +377,14 @@ function show(v) {
   if (v === "vAuth") renderLanding();
 }
 async function renderLanding() {
+  await loadPlans(); renderPlans();
   if (!CITIES.length) CITIES = (await api("/ciudades")).d || [];
   renderFootCities();
   $("#cityChips").innerHTML = cityGroups().map(g => `<div class="cg"><b>${esc(g.name)}</b>${g.pueblos.length ? `<small>${g.pueblos.map(esc).join(" · ")}</small>` : ""}</div>`).join("");
+  try { OPINIONES = (await api("/opiniones" + (new URLSearchParams(location.search).get("preview") === "1" ? "?preview=1" : ""))).d.items || []; } catch { OPINIONES = []; }
   $("#opiniones").classList.toggle("hidden", !OPINIONES.length);
   $("#quotes").innerHTML = OPINIONES.map(o => `<div class="quote"><div class="stars">★★★★★</div><p>“${esc(o.texto)}”</p>
-    <div class="who">${esc(o.nombre)}</div><div class="where">${esc(o.bandera || "")} ${esc([o.ciudad, o.pais].filter(Boolean).join(" · "))}</div></div>`).join("");
+    <div class="q-who"><span class="q-flag">${FLAGS[o.codigo] || ""}</span><div><div class="who">${esc(o.nombre)}</div><div class="where">${esc(o.pais || "")}</div></div></div></div>`).join("");
 }
 // cidade principal + os pueblos da mesma província ("Madrid: Móstoles · Getafe ...")
 function cityGroups() {
@@ -337,6 +421,8 @@ function renderState() {
   const [ic, tt, pp] = st === "vencido" ? ["🔒", "venc_t", "venc_p"] : st === "rechazado" ? ["✋", "rech_t", "rech_p"] : ["⏳", "pend_t", "pend_p"];
   $("#pendIc").textContent = ic; $("#pendT").textContent = t(tt); $("#pendP").textContent = t(pp);
   // pendente: o botão leva ao WhatsApp para pagar e ativar; vencido/rejeitado: suporte
+  $("#pendPlans").classList.toggle("hidden", st !== "pendiente" && st !== "vencido");
+  loadPlans().then(renderPlans);
   $("#pendWa").textContent = t(st === "pendiente" ? "activar_wa" : "soporte");
   $("#pendWa").href = st === "pendiente" ? waLink(t("wa_msg_reg").replace("{n}", ME.name).replace("{e}", ME.email))
     : waLink(`Hola, soy ${ME.name} (${ME.email}). Escribo desde la plataforma SERVIA Home.`);
@@ -384,6 +470,7 @@ $("#fReg").onsubmit = async e => {
 };
 $("#pendCheck").onclick = async () => { await boot(); if (ME && ME.status !== "aprobado") toast(t("aun_pendiente")); };
 $("#logout").onclick = async () => { await api("/logout", {method: "POST"}); ME = null; LAST = null; waTexts(); show("vAuth"); };
+$("#seePrices").onclick = e => { e.preventDefault(); $("#precios").scrollIntoView({behavior: "smooth"}); };
 $("#ctaReg").onclick = e => { e.preventDefault(); scrollTo({top: 0, behavior: "smooth"}); $('.tab[data-tab="reg"]').click(); };
 
 /* ---------------- filtros ---------------- */

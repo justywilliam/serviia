@@ -231,6 +231,30 @@ async def cities(request):
     return J(cities_for_panel())
 
 
+async def plans(request):
+    """Planos e preços (públicos, para a página inicial)."""
+    from .seed import HOME_SETTINGS
+    pl = db.get_setting("home_plans") or HOME_SETTINGS["home_plans"]
+    base = next((p_["precio"] for p_ in pl if int(p_.get("meses", 0)) == 1), None)
+    out = []
+    for p_ in pl:
+        m, pr = int(p_["meses"]), float(p_["precio"])
+        full = base * m if base else None
+        out.append({"meses": m, "precio": pr, "por_mes": round(pr / m, 2), "sin_descuento": full,
+                    "descuento": int((1 - pr / full) * 100) if full and full > pr else 0, "destacado": bool(p_.get("destacado"))})
+    return J({"planes": out, "promo": db.get_setting("home_promo_label", ""),
+              "pagos": db.get_setting("home_payments") or HOME_SETTINGS["home_payments"], "whatsapp": SUPPORT_WHATSAPP})
+
+
+async def opinions(request):
+    """Depoimentos de clientes. Ficam escondidos do público até o administrador ligar 'Mostrar depoimentos'
+    (depois da autorização dos clientes). Com ?preview=1 dá para ver o esboço antes."""
+    show = bool(db.get_setting("home_show_testimonials", False))
+    if not show and request.query_params.get("preview") != "1":
+        return J({"items": []})
+    return J({"items": db.get_setting("home_testimonials") or [], "preview": not show})
+
+
 TYPES = {"habitacion": ["home-quarto"], "estudio": ["home-estudio"], "1": ["home-1"], "2": ["home-2"],
          "3": ["home-3"], "4": ["home-4"], "piso": ["home-outros"]}
 
@@ -397,6 +421,8 @@ routes = [
     Route("/api/c/logout", logout, methods=["POST"]),
     Route("/api/c/me", me),
     Route("/api/c/ciudades", cities),
+    Route("/api/c/planes", plans),
+    Route("/api/c/opiniones", opinions),
     Route("/api/c/anuncios", listings),
     Route("/api/clients", admin_list),
     Route("/api/clients/{id:int}", admin_item, methods=["PATCH", "DELETE"]),

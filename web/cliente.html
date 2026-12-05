@@ -39,6 +39,7 @@
     <div class="pitch">
       <h1 data-i18n="lema">Alquileres sin la burocracia de las inmobiliarias</h1>
       <p class="lead" data-i18n="lema2">Sin comisiones abusivas. Aquí negocias directamente con el propietario.</p>
+      <a href="#precios" class="see-prices" id="seePrices" data-i18n="ver_precios">Ver precios →</a>
       <ul class="perks">
         <li><span class="ic">✓</span><span data-i18n="perk1">Solo anuncios de particulares, sin agencias</span></li>
         <li><span class="ic">✓</span><span data-i18n="perk2">Teléfono del propietario en cada anuncio</span></li>
@@ -118,11 +119,25 @@
     </div>
   </section>
 
+  <section class="sec alt" id="precios">
+    <div class="sec-in">
+      <div class="promo hidden" id="promo"></div>
+      <h2 data-i18n="pr_t">Precios</h2>
+      <p class="sec-sub" data-i18n="pr_s">Un solo pago, sin permanencia ni renovación automática. IVA incluido.</p>
+      <div class="plans" id="plans"></div>
+      <div class="pay">
+        <div class="pay-l" data-i18n="pr_pago">Pagas con</div>
+        <div class="pay-m" id="payMethods"></div>
+        <p class="pay-how" data-i18n="pr_como">Elige tu plan, escríbenos por WhatsApp para confirmar el pago y activamos tu cuenta en el momento.</p>
+      </div>
+    </div>
+  </section>
+
   <section class="sec" id="faq">
     <div class="sec-in narrow">
       <h2 data-i18n="faq_t">Preguntas frecuentes</h2>
       <details><summary data-i18n="f1_q">¿Los anuncios son de particulares?</summary><p data-i18n="f1_a">Sí. Solo mostramos anuncios publicados por propietarios particulares. Los anuncios de inmobiliarias y agencias se descartan.</p></details>
-      <details><summary data-i18n="f2_q">¿Cómo activo mi cuenta?</summary><p data-i18n="f2_a">Después de registrarte, escríbenos por WhatsApp. Te explicamos el precio, realizas el pago y activamos tu acceso.</p></details>
+      <details><summary data-i18n="f2_q">¿Cómo activo mi cuenta?</summary><p data-i18n="f2_a">Crea tu cuenta, elige tu plan y paga con Bizum, Wise o Revolut. Escríbenos por WhatsApp para confirmar el pago y activamos tu acceso en el momento.</p></details>
       <details><summary data-i18n="f3_q">¿Cada cuánto hay anuncios nuevos?</summary><p data-i18n="f3_a">Buscamos anuncios nuevos tres veces al día, todos los días.</p></details>
       <details><summary data-i18n="f4_q">¿Todos los anuncios tienen teléfono?</summary><p data-i18n="f4_a">Sí. Solo publicamos anuncios con el teléfono del propietario, para que puedas llamar o escribir por WhatsApp directamente.</p></details>
       <details><summary data-i18n="f5_q">¿Hay que pagar comisión al propietario o a SERVIA Home?</summary><p data-i18n="f5_a">No pagas comisión de agencia. Solo pagas tu acceso a la plataforma; lo que acuerdes con el propietario es entre vosotros.</p></details>
@@ -150,6 +165,7 @@
     <div class="pend-ic" id="pendIc">⏳</div>
     <h2 id="pendT"></h2>
     <p id="pendP"></p>
+    <div class="plans mini hidden" id="pendPlans"></div>
     <div class="pend-btns"><button class="btn" id="pendCheck" data-i18n="pend_b">Comprobar de nuevo</button>
       <a class="btn wa-btn" id="pendWa" target="_blank" rel="noopener" data-i18n="soporte">Hablar con soporte</a></div>
   </div>
