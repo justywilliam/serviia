@@ -48,6 +48,9 @@ async def lifespan(app):
     if config.ENGINE_AUTOSTART:
         ENGINE.start()
     db.log("info", "sistema", "SERVIA Home iniciado" if config.IS_HOME else "SERVIIA iniciado")
+    if config.IS_HOME:
+        from . import home_recover
+        home_recover.start()
     yield
     ENGINE.shutdown()
 
@@ -64,9 +67,16 @@ async def cliente(request):
     return FileResponse(WEB / "cliente.html")
 
 
+def _media_dir():
+    d = config.BASE_DIR / "data" / "media"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 if config.IS_HOME:
     # SERVIA Home: "/" é o painel do cliente; "/admin" é o seu painel de administrador
-    PAGES = [Route("/", cliente), Route("/admin", index), Route("/admin/anuncios", home)]
+    PAGES = [Route("/", cliente), Route("/admin", index), Route("/admin/anuncios", home),
+             Mount("/media", StaticFiles(directory=str(_media_dir()), check_dir=False), name="media")]
 else:
     PAGES = [Route("/", index), Route("/home", home)]
 

@@ -30,7 +30,7 @@ SCHEMA = [
       id {PK}, opportunity_id BIGINT NOT NULL, client_id BIGINT NOT NULL, at TEXT, UNIQUE(opportunity_id, client_id))""",
 ]
 REF_BASE = 11000          # código que o cliente vê: Ref. 11000 + id
-HIDDEN = ("arquivada", "alugada", "alugada_auto")   # anúncios que o cliente não vê mais
+HIDDEN = ("arquivada", "alugada", "alugada_auto", "revisao")   # anúncios que o cliente não vê mais
 
 
 def ref_of(oid):
@@ -42,7 +42,10 @@ def init_schema():
         cur = con.cursor()
         for stmt in SCHEMA:
             cur.execute(stmt.format(PK=db.PK))
-    for m in ("ALTER TABLE clients ADD COLUMN expires_at TEXT", "ALTER TABLE clients ADD COLUMN plan_months INTEGER"):
+    for m in ("ALTER TABLE clients ADD COLUMN expires_at TEXT", "ALTER TABLE clients ADD COLUMN plan_months INTEGER",
+              "ALTER TABLE opportunities ADD COLUMN images TEXT",          # fotos escolhidas (até 2), servidas por /media
+              "ALTER TABLE opportunities ADD COLUMN third_party INTEGER",  # 1 = sem telefone: vai para "Anuncios de terceros"
+              "ALTER TABLE opportunities ADD COLUMN reviewed_at TEXT"):    # revisão de fotos/anúncio ainda no ar
         try:
             with db.connect() as con:
                 con.cursor().execute(m)
@@ -293,7 +296,9 @@ async def listings(request):
     from .home import city_label
     p = request.query_params
     hidden = ",".join("?" * len(HIDDEN))
-    where = ["COALESCE(module,'servicos')='home'", "phone IS NOT NULL", "phone<>''", f"COALESCE(status,'nova') NOT IN ({hidden})",
+    terceros = p.get("lista") == "terceros"
+    contact = ("COALESCE(third_party,0)=1 AND url IS NOT NULL" if terceros else "phone IS NOT NULL AND phone<>''")
+    where = ["COALESCE(module,'servicos')='home'", contact, f"COALESCE(status,'nova') NOT IN ({hidden})",
              "id NOT IN (SELECT opportunity_id FROM rental_reports WHERE client_id=?)"]
     args = list(HIDDEN) + [request.state.client["id"]]
     ref = re.sub(r"\D", "", p.get("ref") or "")
@@ -324,11 +329,17 @@ async def listings(request):
         p.get("orden"), "COALESCE(published_at, discovered_at) DESC")
     total = db.scalar(f"SELECT COUNT(*) AS n FROM opportunities WHERE {w}", args)
     rows = db.query(f"SELECT id, category_slug, location_name, price, rooms, rental_term, text, phone, author_name, "
-                    f"published_at, discovered_at FROM opportunities WHERE {w} ORDER BY {order} LIMIT ? OFFSET ?",
-                    args + [size, (page - 1) * size])
+                    f"images, url, third_party, platform, published_at, discovered_at FROM opportunities WHERE {w} "
+                    f"ORDER BY {order} LIMIT ? OFFSET ?", args + [size, (page - 1) * size])
     for r in rows:
         r["ref"] = ref_of(r["id"])
         r["ciudad"] = city_label(r.pop("location_name"))
+        r["images"] = db.jload(r.get("images"), []) or []
+        if not r.get("third_party"):
+            r["url"] = None           # anúncio com telefone: o cliente não vê o link de origem
+        # o cliente não vê há quanto tempo foi publicado (evita corrida ao mesmo proprietário)
+        r.pop("published_at", None)
+        r.pop("discovered_at", None)
         r["text"] = re.sub(r"\n?Tel[eé]fono: [^\n]*", "", r["text"] or "").strip()
         # só o primeiro nome de quem anunciou
         r["author_name"] = (r["author_name"] or "").split(" ")[0][:30] or None

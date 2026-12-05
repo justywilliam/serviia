@@ -100,6 +100,14 @@ const T = {
     elige: "Elige tu plan y confirma el pago por WhatsApp:",
     promo_dic: "Promoción de diciembre",
     wa_hint: "Si no tiene WhatsApp, llama por teléfono.",
+    foto_con: "📷 Fotos del anuncio. Pide más fotos o un vídeo directamente al propietario por WhatsApp.",
+    foto_sin: "📷 Fotos solo con el propietario: pídelas por WhatsApp o llamada.",
+    tab_tel: "Con teléfono del propietario",
+    tab_ter: "Anuncios de terceros",
+    ter_info: "Anuncios de particulares publicados en otras webs, sin teléfono visible. El contacto se hace en la web del anuncio.",
+    ver_anuncio: "Ver anuncio y contactar ↗",
+    ter_tipo: "Contacto en la web del anuncio",
+    foto_sin_ter: "📷 Más fotos en la web del anuncio.",
     soporte: "Hablar con soporte", hasta: d => `Acceso hasta ${d}`,
     venc_t: "Tu acceso ha caducado",
     venc_p: "Comprueba que tu mensualidad está al día. Si crees que es un error, contacta con nuestro soporte y lo resolvemos.",
@@ -201,6 +209,14 @@ const T = {
     elige: "Escolha seu plano e confirme o pagamento pelo WhatsApp:",
     promo_dic: "Promoção de dezembro",
     wa_hint: "Se não tiver WhatsApp, faça a ligação.",
+    foto_con: "📷 Fotos do anúncio. Peça mais fotos ou um vídeo direto ao proprietário pelo WhatsApp.",
+    foto_sin: "📷 Fotos só com o proprietário: peça pelo WhatsApp ou por ligação.",
+    tab_tel: "Com telefone do proprietário",
+    tab_ter: "Anúncios de terceiros",
+    ter_info: "Anúncios de particulares publicados em outros sites, sem telefone visível. O contato é feito no site do anúncio.",
+    ver_anuncio: "Ver anúncio e contatar ↗",
+    ter_tipo: "Contato no site do anúncio",
+    foto_sin_ter: "📷 Mais fotos no site do anúncio.",
     soporte: "Falar com o suporte", hasta: d => `Acesso até ${d}`,
     venc_t: "Seu acesso expirou",
     venc_p: "Confira se a sua mensalidade está em dia. Se isso for um engano, fale com o nosso suporte que resolvemos.",
@@ -302,6 +318,14 @@ const T = {
     elige: "Choose your plan and confirm your payment on WhatsApp:",
     promo_dic: "December offer",
     wa_hint: "No WhatsApp? Call the number instead.",
+    foto_con: "📷 Listing photos. Ask the owner for more photos or a video on WhatsApp.",
+    foto_sin: "📷 Photos available from the owner: ask on WhatsApp or by phone.",
+    tab_tel: "With owner's phone",
+    tab_ter: "Third-party listings",
+    ter_info: "Private listings published on other websites, with no phone shown. You contact the owner on the listing's website.",
+    ver_anuncio: "View listing and contact ↗",
+    ter_tipo: "Contact via the listing's website",
+    foto_sin_ter: "📷 More photos on the listing's website.",
     soporte: "Contact support", hasta: d => `Access until ${d}`,
     venc_t: "Your access has expired",
     venc_p: "Please check that your monthly payment is up to date. If you think this is a mistake, contact our support team.",
@@ -315,7 +339,7 @@ const t = (k, ...a) => { const v = T[LANG][k] ?? T.es[k] ?? k; return typeof v =
 
 const TYPES = [["", "t_todos"], ["habitacion", "t_habitacion"], ["estudio", "t_estudio"], ["1", "t_1"], ["2", "t_2"], ["3", "t_3"], ["4", "t_4"], ["piso", "t_piso"]];
 const BADGE = {"home-quarto": "b_habitacion", "home-estudio": "b_estudio"};
-let F = {ciudad: "", tipo: "", precio_max: "", orden: "", q: "", ref: "", page: 1};
+let F = {ciudad: "", tipo: "", precio_max: "", orden: "", q: "", ref: "", lista: "", page: 1};
 let CITIES = [], LAST = null, ME = null;
 const WA = "34622818963";
 const waLink = msg => `https://wa.me/${WA}?text=${encodeURIComponent(msg)}`;
@@ -528,6 +552,12 @@ function badge(o) {
   return n ? `${t("b_piso")} · ${n[1]}${n[1] === "4" ? "+" : ""} ${t("b_dorm")}` : t("b_piso");
 }
 const prettyTel = p => { const d = (p || "").replace(/[^\d+]/g, ""); const m = d.match(/^\+34(\d{3})(\d{3})(\d{3})$/); return m ? `${m[1]} ${m[2]} ${m[3]}` : d; };
+function photos(o) {
+  const imgs = (o.images || []).slice(0, 2);
+  if (!imgs.length) return `<div class="ph-note">${esc(t(o.third_party ? "foto_sin_ter" : "foto_sin"))}</div>`;
+  return `<div class="ph ph${imgs.length}">${imgs.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" loading="lazy" alt="" onerror="this.parentNode.remove()"></a>`).join("")}</div>
+    <div class="ph-note">${esc(t(o.third_party ? "foto_sin_ter" : "foto_con"))}</div>`;
+}
 function card(o) {
   const tel = (o.phone || "").replace(/[^\d+]/g, "");
   const name = o.author_name || t("propietario");
@@ -537,25 +567,35 @@ function card(o) {
       <div>
         <span class="badge">${esc(badge(o))}</span>${o.rental_term === "temporada" ? `<span class="badge temp">${esc(t("temporada"))}</span>` : ""}
         <div class="where">📍 ${esc(o.ciudad || "")}<span class="ref">${esc(t("ref"))} ${o.ref}</span></div>
-        <div class="when">${esc(ago(o.published_at || o.discovered_at))}</div>
       </div>
       <div class="price">${o.price ? `<div class="v">${o.price.toLocaleString("es-ES")} €</div><div class="u">${esc(t("mes"))}</div>` : `<div class="none">${esc(t("sin_precio"))}</div>`}</div>
     </div>
+    ${photos(o)}
     <div class="txt ${long ? "long" : ""}" lang="es">${esc(o.text)}</div>
     ${long ? `<button class="link more" data-more>${esc(t("ver_mas"))}</button>` : ""}
-    <div class="contact">
+    ${o.third_party ? `<div class="contact">
+      <div class="who"><div class="av">${esc(name.trim()[0] || "?").toUpperCase()}</div>
+        <div><div class="nm">${esc(name)}</div><div class="ty">${esc(t("ter_tipo"))}</div></div></div>
+      <div class="cbtns one"><a class="cb call" target="_blank" rel="noopener" href="${esc(o.url)}">${esc(t("ver_anuncio"))}</a></div>
+    </div>` : `<div class="contact">
       <div class="who"><div class="av">${esc(name.trim()[0] || "?").toUpperCase()}</div>
         <div><div class="nm">${esc(name)}</div><div class="ty">${esc(t("particular"))}</div></div></div>
       <div class="cbtns">
         <a class="cb call" href="tel:${esc(tel)}">📞 ${esc(prettyTel(o.phone))}</a>
         <a class="cb wa" target="_blank" rel="noopener" href="https://wa.me/${esc(tel.replace("+", ""))}">${esc(t("whatsapp"))}</a>
       </div>
-      <div class="wa-hint">ℹ️ ${esc(t("wa_hint"))}</div>
     </div>
+    <div class="wa-hint">ℹ️ ${esc(t("wa_hint"))}</div>`}
     <button class="rented" data-rented="${o.id}">${esc(t("alq_link"))}</button>
   </article>`;
 }
+function renderTabs() {
+  $("#listTabs").innerHTML = `<button class="ltab ${F.lista ? "" : "on"}" data-l="">📞 ${esc(t("tab_tel"))}</button>
+    <button class="ltab ${F.lista === "terceros" ? "on" : ""}" data-l="terceros">🔗 ${esc(t("tab_ter"))}</button>`;
+  $("#terInfo").textContent = F.lista === "terceros" ? t("ter_info") : "";
+}
 function renderList(d) {
+  renderTabs();
   const c = CITIES.find(x => x.name === F.ciudad);
   $("#resTitle").textContent = c ? c.label : t("todos_anuncios");
   $("#resCount").textContent = t("anuncios", d.total);
@@ -574,6 +614,7 @@ $("#dlgYes").onclick = async () => {
   if (r.ok) { const el = $(`[data-rented="${id}"]`); if (el) el.closest(".ad").remove(); toast(t("alq_ok")); }
   else toast(t("e_gen"));
 };
+$("#listTabs").onclick = e => { const b = e.target.closest("[data-l]"); if (!b) return; F.lista = b.dataset.l; F.page = 1; load(); };
 $("#grid").onclick = e => {
   const rb = e.target.closest("[data-rented]");
   if (rb) { RENTED = rb.dataset.rented; $("#dlg").classList.remove("hidden"); return; }

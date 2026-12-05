@@ -237,6 +237,11 @@ def process(ctx, item):
     existing, how = find_existing(item, canon)
     if existing == -1:
         return "conhecida", None
+    if existing and ctx.module == "home" and item.get("images"):
+        o_img = db.one("SELECT images FROM opportunities WHERE id=?", (existing,))
+        if o_img is not None and not db.jload(o_img.get("images"), []):
+            from .media import save_images
+            save_images(existing, item["images"])
     if existing:
         o = db.one("SELECT text FROM opportunities WHERE id=?", (existing,))
         if o and normalize(o["text"]) != normalize(text) and len(text) > len(o["text"] or ""):
@@ -249,7 +254,9 @@ def process(ctx, item):
         return "conhecida", existing
 
     # data original
-    raw_date = item.get("published") or date_from_text(full, item.get("header"))
+    portal = ctx.module == "home" and item.get("platform") not in ("facebook", "whatsapp")
+    # nos portais, data só a do próprio card ("hace 3 horas"); nunca a do texto ("disponible desde el 1 de enero")
+    raw_date = item.get("published") or (None if portal else date_from_text(full, item.get("header")))
     if raw_date and not item.get("published"):
         item["published"] = raw_date
     pub_dt, cert = parse_date(raw_date)
@@ -283,7 +290,9 @@ def process(ctx, item):
             from .textutil import extract_phones
             c["phones"] = extract_phones(item["author_name"])
         if not c["phones"] and ctx.s.get("home_require_phone", False):
-            return _discard(ctx, item, "sem_telefone")
+            if not ctx.s.get("home_third_party", True) or not item.get("url"):
+                return _discard(ctx, item, "sem_telefone")
+            item["_third_party"] = True   # sem telefone: entra em "Anuncios de terceros", com o link do anúncio
         c["intent"] = "aluga"
     else:
         c = classifier.classify(title, text + (" " + item["location_hint"] if item.get("location_hint") else ""),
@@ -335,7 +344,11 @@ def process(ctx, item):
         "score": sc, "score_detail": detail, "class_conf": c["class_conf"], "class_method": c["class_method"],
         "language": c["language"], "status": "nova", "seen": 0, "duplicates_count": 0,
         "source_id": ctx.source.get("id"), "module": ctx.module, "price": c.get("price"), "rooms": c.get("rooms"),
-        "rental_term": c.get("term"), "source_label": (item.get("group_name") or "")[:150] or None})
+        "rental_term": c.get("term"), "source_label": (item.get("group_name") or "")[:150] or None,
+        **({"third_party": 1 if item.get("_third_party") else 0} if ctx.module == "home" else {})})
+    if ctx.module == "home" and item.get("images"):
+        from .media import save_images
+        save_images(oid, item["images"])
     db.insert("opportunity_sources", {
         "opportunity_id": oid, "source_id": ctx.source.get("id"), "platform": item.get("platform"),
         "platform_id": str(item.get("platform_id") or "") or None, "url": item.get("url"),

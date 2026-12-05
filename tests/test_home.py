@@ -83,12 +83,35 @@ def test_home_mode_only_private_with_phone(home_mode):
         item(4, "Se alquila habitación 380€/mes en Getafe (Madrid), llamar 633 444 555"),
         item(5, "Gestión inmobiliaria Sol alquila estudio 700€/mes. 655 111 222", city_hint="Sevilla", city_strict=True),
     ], home_mode)
-    assert st["new"] == 2
-    rows = {r["location_name"]: r for r in db.query("SELECT * FROM opportunities")}
-    assert set(rows) == {"Madrid", "Getafe"}
-    assert rows["Madrid"]["phone"] == "+34612345678" and rows["Madrid"]["module"] == "home"
+    assert st["new"] == 3          # o sem telefone entra como "terceiros"
+    rows = db.query("SELECT * FROM opportunities ORDER BY id")
+    with_phone = [r for r in rows if r["phone"]]
+    assert {r["location_name"] for r in with_phone} == {"Madrid", "Getafe"}
+    assert any(r["phone"] == "+34612345678" and r["module"] == "home" for r in with_phone)
+    ter = [r for r in rows if r["third_party"]]
+    assert len(ter) == 1 and not ter[0]["phone"] and ter[0]["url"]
     reasons = {r["reason"] for r in db.query("SELECT reason FROM discards")}
-    assert {"imobiliaria", "sem_telefone"} <= reasons
+    assert "imobiliaria" in reasons
+
+
+def test_home_portal_ignores_dates_in_text(home_mode):
+    st = ingest([item(9, "Habitación en Calle Sol, Madrid 400€/mes. Disponible desde el 1 de enero de 2026. 611 222 333",
+                      city_hint="Madrid", city_strict=True, published=None)], home_mode)
+    assert st["new"] == 1
+    st = ingest([item(10, "Piso en Madrid 2 hab. 900€/mes. 622 333 444", city_hint="Madrid", city_strict=True,
+                      published="hace 3 horas")], home_mode)
+    o = db.one("SELECT published_at FROM opportunities WHERE url LIKE '%/10/'")
+    assert st["new"] == 1 and o["published_at"]
+
+
+def test_review_marks_gone(home_mode):
+    from app import api
+    ingest([item(11, "Habitación en Madrid 450€/mes 633 111 222", city_hint="Madrid", city_strict=True)], home_mode)
+    oid = db.one("SELECT id FROM opportunities WHERE url LIKE '%/11/'")["id"]
+    tasks = api.review_tasks()
+    assert tasks and tasks[0]["city"].startswith("__review__:")
+    api.apply_review([{"id": oid, "ok": True, "gone": True, "images": []}])
+    assert db.one("SELECT status FROM opportunities WHERE id=?", (oid,))["status"] == "revisao"
 
 
 def test_home_round_once(home_mode):

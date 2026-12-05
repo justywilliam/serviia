@@ -91,6 +91,8 @@
       author_url: authorA ? authorA.href.split("?")[0] : (userLink ? userLink.href.split("?")[0] : null),
       published: published && published.length < 80 && !/^facebook/i.test(published) ? published : null,
       header, group_name: groupName ? groupName.trim().slice(0, 120) : null,
+      images: [...post.querySelectorAll("img")].filter(i => /fbcdn|scontent/.test(i.currentSrc || i.src || "") &&
+        (i.naturalWidth || +i.getAttribute("width") || 0) >= 200 && !(i.closest("svg"))).map(i => i.currentSrc || i.src).filter((u, k, a) => a.indexOf(u) === k).slice(0, 12),
       _ts: headerDate(header) || headerDate(published),
     };
   }
@@ -122,6 +124,33 @@
     return null;
   }
 
+  // fotos do imóvel: só imagens grandes do anúncio (nada de logo, ícone, mapa ou avatar); depois o servidor escolhe 2 ao acaso
+  function photosIn(root) {
+    const urls = [];
+    for (const img of root.querySelectorAll("img, source")) {
+      let src = img.currentSrc || img.getAttribute("src") || img.getAttribute("data-src") || img.getAttribute("data-ondemand-img") || "";
+      if (!src && img.getAttribute("srcset")) src = img.getAttribute("srcset").split(",").pop().trim().split(" ")[0];
+      if (!src || src.startsWith("data:") || /\.svg(\?|$)/i.test(src)) continue;
+      const alt = (img.getAttribute("alt") || "").toLowerCase();
+      if (/logo|icon|avatar|perfil|profile|mapa|map|banner|publicidad/.test(alt + " " + src.toLowerCase())) continue;
+      const w = img.naturalWidth || +img.getAttribute("width") || 0;
+      if (img.tagName === "IMG" && w && w < 200) continue;
+      try { src = new URL(src, location.href).href; } catch { continue; }
+      if (!urls.includes(src)) urls.push(src);
+      if (urls.length >= 12) break;
+    }
+    return urls;
+  }
+  // idade que o próprio card mostra: idealista "36 minutos" (último detalhe), Milanuncios/Wallapop "Hace 6 horas"
+  const AGE_RE = /^(\d+)\s*(minutos?|min|horas?|h|d[ií]as?|semanas?|mes(?:es)?)$/i;
+  function cardAge(n) {
+    const det = [...n.querySelectorAll(".item-detail-char .item-detail, .item-detail-char span")].map(e => (e.innerText || "").trim());
+    const last = det.reverse().find(t => AGE_RE.test(t));
+    if (last) return "hace " + last;
+    const m = (n.innerText || "").match(/\bhace\s+(\d+|un|una)\s*(minutos?|min|horas?|h|d[ií]as?|semanas?|mes(?:es)?)\b/i);
+    return m ? m[0] : null;
+  }
+
   function genericItems() {
     // Outros sites: blocos de anúncio (article, li, cards) com texto suficiente
     const nodes = [...document.querySelectorAll(SEL.generic)];
@@ -135,7 +164,8 @@
       const time = n.querySelector("time");
       out.push({platform: location.hostname.replace(/^www\./, ""), url: ad || (a ? a.href : location.href), _ad: !!ad, seller: sellerOf(n),
         title: (n.querySelector("h1,h2,h3") || {}).innerText || "", text: t,
-        published: time ? (time.getAttribute("datetime") || time.innerText) : null, group_name: document.title});
+        published: time ? (time.getAttribute("datetime") || time.innerText) : cardAge(n), group_name: document.title,
+        images: photosIn(n)});
     }
     // o mesmo anúncio aparece em vários blocos (card, li, article): fica o bloco com mais texto
     const byAd = new Map(); const rest = [];
@@ -214,6 +244,11 @@
     return !hasCaptcha(doc);
   }
 
+  // anúncio que saiu do ar (alugado/retirado)
+  function isGone(doc) {
+    const t = (doc.body ? doc.body.innerText : "").slice(0, 4000);
+    return /(este anuncio ya no est[aá] (publicado|disponible)|anuncio (desactivado|eliminado|no disponible|caducado)|ya no est[aá] disponible|this (listing|ad) is no longer available|p[aá]gina no encontrada|no hemos encontrado (el|este) anuncio)/i.test(t);
+  }
   async function detail(url) {
     const f = await loadFrame(url);
     if (f) {
@@ -232,13 +267,13 @@
         for (const b of btns.slice(0, 3)) { try { b.click(); } catch {} await sleep(rnd(900, 1400)); if (phonesIn(doc).length) break; }
         let phones = phonesIn(doc);
         for (let i = 0; i < 3 && !phones.length && btns.length; i++) { await sleep(700); phones = phonesIn(doc); }
-        return {phones, text: detailText(doc), name: detailName(doc), seller: detailSeller(doc)};
+        return {phones, text: detailText(doc), name: detailName(doc), seller: detailSeller(doc), images: photosIn(doc.querySelector("main") || doc.body), gone: isGone(doc)};
       } catch (e) { /* cai no modo sem clique */ } finally { f.remove(); }
     }
     try {   // o site não deixa abrir dentro da página: lê o HTML (pega número se já estiver visível)
       const html = await (await fetch(url, {credentials: "include"})).text();
       const doc = new DOMParser().parseFromString(html, "text/html");
-      return {phones: phonesIn(doc), text: detailText(doc), name: detailName(doc), seller: detailSeller(doc)};
+      return {phones: phonesIn(doc), text: detailText(doc), name: detailName(doc), seller: detailSeller(doc), images: photosIn(doc.body), gone: isGone(doc)};
     } catch { return null; }
   }
   const PROV_PAREN = /\(\s*(madrid|barcelona|valencia|malaga|sevilla|alicante|alacant|murcia|zaragoza|granada|baleares|illes balears|islas baleares|balears)\s*\)/g;
@@ -275,12 +310,24 @@
         if (d.phones.length) { it.phone = d.phones[0]; it.text += "\nTeléfono: " + d.phones.join(" / "); }
         if (d.name && !it.author_name) it.author_name = d.name;
         if (d.seller) it.seller = d.seller;
+        if (d.images && d.images.length) it.images = d.images;
       }
       await sleep(rnd(dmin, dmax) * 1000);
     }
     return items;
   }
 
+  async function review(list, opts = {}) {
+    const out = [];
+    const [dmin, dmax] = opts.detail_delay || [1.2, 2.5];
+    for (const r of list) {
+      if (window.__serviiaStop) break;
+      const d = await detail(r.url);
+      out.push({id: r.id, images: d ? (d.images || []) : [], gone: d ? !!d.gone : false, ok: !!d});
+      await sleep(rnd(dmin, dmax) * 1000);
+    }
+    return out;
+  }
   function extract() {
     if (location.hostname.includes("facebook.com")) {
       const arts = [...document.querySelectorAll(SEL.article)];
@@ -308,6 +355,13 @@
     const maxRounds = opts.max_rounds ?? opts.scroll_rounds ?? 8;
     const cutoff = opts.cutoff || 0;
     const [dmin, dmax] = opts.delay_seconds || [4, 9];
+    // revisão de fotos dos anúncios já salvos (a lista vem do servidor dentro de "city")
+    if (typeof opts.city === "string" && opts.city.startsWith("__review__:")) {
+      let list = [];
+      try { list = JSON.parse(opts.city.slice(11)); } catch {}
+      const r = await review(list, opts);
+      return r.map(x => ({_review: true, id: x.id, images: x.images, gone: x.gone, ok: x.ok, url: "review:" + x.id, text: "review"}));
+    }
     const all = new Map();
     let dry = 0, oldStreak = 0, knownStreak = 0;
     const known = new Set((opts.known || []).map(normUrl));
@@ -420,5 +474,5 @@
     return out;
   }
 
-  window.__serviia = {collect, extract, fill, whatsapp};
+  window.__serviia = {collect, extract, fill, whatsapp, review};
 })();

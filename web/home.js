@@ -18,7 +18,8 @@ if (SH) {
   $("#onlyHome").title = "O robô lê agora todos os portais e grupos (fora dos horários 9h/15h/20h)";
   $("#clearNoPhone").classList.add("hidden");
   $(".toolbar").insertAdjacentHTML("beforeend", `<input id="fref" placeholder="Ref. (ex.: 11815)" style="width:150px" inputmode="numeric">
-    <label class="chk"><input type="checkbox" id="farch"> Arquivados / alugados</label>`);
+    <select id="flista"><option value="">Todos (com e sem telefone)</option><option value="0">📞 Com telefone</option><option value="1">🔗 Terceiros (sem telefone)</option></select>
+    <label class="chk"><input type="checkbox" id="farch"> Arquivados / alugados / em revisão</label>`);
 }
 let SUMMARY = null;
 
@@ -121,7 +122,7 @@ async function showList() {
 async function loadGrid() {
   const d = await api("/opportunities?" + new URLSearchParams(clean({module: "home", size: 24, page: F.page, order: F.order, freshness: F.freshness,
     category: F.category, city: F.city, term: F.term, q: F.q, price_min: F.price_min, price_max: F.price_max, only_phone: F.only_phone,
-    ref: F.ref, archived: F.archived, ...(F.ref || F.archived ? {freshness: ""} : {})})));
+    ref: F.ref, archived: F.archived, third_party: F.third_party, ...(F.ref || F.archived ? {freshness: ""} : {})})));
   $("#count").textContent = `${d.total} anúncio${d.total === 1 ? "" : "s"}`;
   $("#grid").innerHTML = d.items.map(card).join("") ||
     `<div class="empty"><div style="font-size:30px">🏠</div><b>Nenhum anúncio aqui ainda</b><br>Deixe o robô rodando: os anúncios aparecem conforme os grupos e portais são lidos.</div>`;
@@ -147,6 +148,8 @@ function card(o) {
       </div>
       <div class="price">${o.price ? `<div class="v">${o.price.toLocaleString("es-ES")} €</div><div class="u">${o.rental_term === "temporada" ? "por mês · temporada" : "por mês"}</div>` : `<div class="none">preço<br>não informado</div>`}</div>
     </div>
+    ${(o.images || []).length ? `<div style="display:grid;grid-template-columns:repeat(${Math.min(2, o.images.length)},1fr);gap:6px;margin:8px 0">${o.images.slice(0, 2).map(u => `<a href="${esc(u)}" target="_blank"><img src="${esc(u)}" loading="lazy" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block" onerror="this.parentNode.remove()"></a>`).join("")}</div>` : ""}
+    ${o.status === "revisao" ? `<div class="nophone" style="margin:6px 0">⚠️ Em revisão: o anúncio saiu do ar no site de origem (alugado ou retirado)</div>` : ""}
     <div class="c-text ${long ? "long" : ""}" id="t${o.id}">${esc(o.text)}</div>
     ${long ? `<a class="more" data-more="${o.id}">Ver texto completo ▾</a>` : ""}
     <div class="contact">
@@ -154,10 +157,11 @@ function card(o) {
         <div><div class="nm">${esc(name)}</div><div class="src">${esc(src)}</div></div></div>
       <div class="cbtns">
         ${tel ? `<a class="cb call" href="tel:${esc(tel)}">📞 ${esc(o.phone)}</a><a class="cb wa" target="_blank" rel="noopener" href="https://wa.me/${esc(tel.replace("+", ""))}">WhatsApp</a>`
-              : `<span class="nophone">Sem telefone no anúncio — contato pelo perfil</span>`}
+              : `<span class="nophone">${o.third_party ? "🔗 Terceiros: sem telefone, o cliente vê o link" : "Sem telefone no anúncio"}</span>`}
+        ${SH && o.third_party && o.url ? `<a class="cb" target="_blank" rel="noopener" href="${esc(o.url)}">🔗 Ver anúncio</a>` : ""}
         ${!SH && o.author_url ? `<a class="cb" target="_blank" rel="noopener" href="${esc(o.author_url)}">👤 Perfil</a>` : ""}
         ${!SH && o.url && o.url.startsWith("http") && !o.url.includes("web.whatsapp.com") ? `<a class="cb" target="_blank" rel="noopener" href="${esc(o.url)}">🔗 Ver anúncio</a>` : ""}
-        ${SH ? (["arquivada", "alugada", "alugada_auto"].includes(o.status) ? `<button class="cb" data-st="nova" data-id="${o.id}" title="Volta a aparecer para os clientes">↩ Voltar ao site</button>`
+        ${SH ? (["arquivada", "alugada", "alugada_auto", "revisao"].includes(o.status) ? `<button class="cb" data-st="nova" data-id="${o.id}" title="Volta a aparecer para os clientes">↩ Voltar ao site</button>`
               : `<button class="cb" data-st="arquivada" data-id="${o.id}" title="Tira o anúncio do site (fica guardado)">🗄 Arquivar</button>`) : ""}
         <button class="cb bad" data-bad="${o.id}" title="Não é anúncio de aluguel — o robô aprende e barra parecidos">👎</button>
       </div>
@@ -182,6 +186,7 @@ $("#ffresh").onchange = () => { F.freshness = $("#ffresh").value; F.page = 1; sh
 $("#ford").onchange = () => { F.order = $("#ford").value; F.page = 1; loadGrid(); };
 if (SH) {
   $("#fref").oninput = () => { clearTimeout(deb); deb = setTimeout(() => { F.ref = $("#fref").value.replace(/\D/g, ""); F.page = 1; loadGrid(); }, 350); };
+  $("#flista").onchange = () => { F.third_party = $("#flista").value; F.page = 1; loadGrid(); };
   $("#farch").onchange = () => { F.archived = $("#farch").checked ? "1" : ""; F.page = 1; loadGrid(); };
 }
 $("#fphone").onchange = () => { F.only_phone = $("#fphone").checked ? "1" : ""; F.page = 1; loadGrid(); };

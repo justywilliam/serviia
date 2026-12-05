@@ -395,6 +395,7 @@ HOME_SETTINGS = dict(DEFAULT_SETTINGS, **{
     "extension_deep_visits": 1,
     "home_accept_unknown_dates": True,
     "client_default_months": 2,
+    "home_third_party": True,                # sem telefone: vai para "Anuncios de terceros" (com o link do anúncio)
     "home_rented_threshold": 5,
     # preços do painel do cliente (editáveis em Configurações). O desconto é calculado sobre o preço de 1 mês.
     # actualizaciones = só o texto mostrado no cartão do plano (o robô busca 3 vezes por dia para todos)

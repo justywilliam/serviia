@@ -168,6 +168,17 @@ async def home_run_now(request):
     return J(ENGINE.status())
 
 
+@need_user
+async def home_review_now(request):
+    """Coloca a revisão de fotos dos anúncios já salvos no começo da fila da rodada atual."""
+    rv = review_tasks()
+    pend = [t for t in (db.get_setting("ext_pending") or []) if not str(t.get("key", "")).startswith("r:")]
+    for t in rv:
+        t["known_stop"] = 0
+    db.set_setting("ext_pending", rv + pend)
+    return J({"review_tasks": len(rv), "pending": len(rv) + len(pend)})
+
+
 async def mode(request):
     return J({"mode": config.APP_MODE})
 
@@ -239,9 +250,12 @@ def _opp_filters(p):
             where.append("id=?")
             args.append(int(_re.sub(r"\D", "", p["ref"]) or 0) - 11000)
         elif p.get("archived") == "1":
-            where.append("status IN ('arquivada','alugada','alugada_auto')")
+            where.append("status IN ('arquivada','alugada','alugada_auto','revisao')")
         elif not p.get("status"):
-            where.append("COALESCE(status,'nova') NOT IN ('arquivada','alugada','alugada_auto')")
+            where.append("COALESCE(status,'nova') NOT IN ('arquivada','alugada','alugada_auto','revisao')")
+        if p.get("third_party") in ("0", "1"):
+            where.append("COALESCE(third_party,0)=?")
+            args.append(int(p["third_party"]))
     if p.get("term"):
         where.append("COALESCE(rental_term,'longa')=?")
         args.append(p["term"])
@@ -291,12 +305,13 @@ async def opportunities(request):
     order = ORDERS.get(p.get("order"), ORDERS["recentes"])
     total = db.scalar(f"SELECT COUNT(*) AS n FROM opportunities WHERE {where}", args)
     rows = db.query(f"SELECT id, id + 11000 AS ref, category_slug, subcategory_slug, service_label, intent, intent_conf, urgency, title, "
-                    f"SUBSTR(text,1,1200) AS text, author_name, author_url, phone, platform, url, location_name, published_at, price, rooms, rental_term, source_label, "
+                    f"SUBSTR(text,1,1200) AS text, author_name, author_url, phone, platform, url, location_name, published_at, price, rooms, rental_term, source_label, images, third_party, "
                     f"date_certainty, discovered_at, score, status, seen, duplicates_count, language "
                     f"FROM opportunities WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
                     args + [size, (page - 1) * size])
     for r in rows:
         r["freshness"] = freshness(r["published_at"], r["date_certainty"])
+        r["images"] = db.jload(r.get("images"), []) or []
     return J({"total": total, "page": page, "size": size, "items": rows})
 
 
@@ -734,6 +749,55 @@ def _ext_tasks(s, pages, groups, fb, advance=False):
     return tasks
 
 
+REVIEW_SITES = {"idealista.com": "https://www.idealista.com/", "milanuncios.com": "https://www.milanuncios.com/",
+                "wallapop.com": "https://es.wallapop.com/"}
+
+
+def review_tasks(batch=20):
+    """SERVIA Home: reabre uma vez os anúncios já salvos dos portais para pegar 2 fotos e ver se ainda estão no ar.
+    A lista vai dentro de 'city' (a extensão instalada já repassa esse campo para o leitor)."""
+    rows = db.query("SELECT id, url, platform FROM opportunities WHERE COALESCE(module,'servicos')='home' AND reviewed_at IS NULL "
+                    "AND (images IS NULL OR images='[]') AND url LIKE 'http%' AND COALESCE(status,'nova') NOT IN "
+                    "('arquivada','alugada','alugada_auto','revisao') ORDER BY id")
+    by = {}
+    for r in rows:
+        site = next((k for k in REVIEW_SITES if k in (r["platform"] or "") or k in (r["url"] or "")), None)
+        if site:
+            by.setdefault(site, []).append({"id": r["id"], "url": r["url"]})
+    tasks = []
+    for site, lst in by.items():
+        for i in range(0, len(lst), batch):
+            part = lst[i:i + batch]
+            tasks.append({"type": "page", "key": f"r:{site}:{part[0]['id']}", "module": "home", "url": REVIEW_SITES[site],
+                          "name": f"Revisão de fotos {site} ({len(part)})", "scroll_rounds": 0,
+                          "city": "__review__:" + json.dumps(part), "strict": False, "cities": None})
+    return tasks
+
+
+def apply_review(items):
+    """Resultado da revisão: grava as fotos; anúncio que saiu do ar vai para 'Em revisão' (some para o cliente)."""
+    from .media import save_images
+    n_img = n_gone = 0
+    for it in items:
+        try:
+            oid = int(it.get("id"))
+        except (TypeError, ValueError):
+            continue
+        if not it.get("ok"):
+            continue
+        upd = {"reviewed_at": db.now_iso()}
+        if it.get("gone"):
+            upd["status"] = "revisao"
+            n_gone += 1
+        db.update("opportunities", oid, upd)
+        if it.get("images") and not it.get("gone"):
+            save_images(oid, it["images"])
+            n_img += 1
+    if n_gone:
+        db.log("info", "home", f"Revisão: {n_gone} anúncio(s) saíram do ar e foram para 'Em revisão'")
+    return {"fetched": len(items), "new": 0, "merged": 0, "updated": n_img, "known": 0, "discarded": 0, "review_gone": n_gone}
+
+
 def _interleave_by_city(page_tasks, group_tasks):
     """SERVIA Home: cidade por cidade, alternando site e Facebook (idealista quartos → grupo da cidade → idealista pisos →
     outro grupo → Milanuncios → ...). O site "descansa" enquanto o robô lê o Facebook, e cada cidade fica completa
@@ -807,9 +871,10 @@ def _build_tasks(s, advance):
     fb = _ext_source("facebook")
     tasks = _ext_tasks(s, pages, groups, fb, advance) + wa
     if config.IS_HOME:
+        tasks = review_tasks() + tasks
         for t in tasks:
             t["module"] = "home"
-            t["known_stop"] = int(s.get("home_known_stop", 10))
+            t["known_stop"] = 0 if str(t.get("key", "")).startswith("r:") else int(s.get("home_known_stop", 10))
             t["max_details"] = int(s.get("home_max_details", 40))
     return tasks
 
@@ -907,6 +972,12 @@ async def ext_ingest(request):
     src = _ext_source(platform, module)
     if not src["active"]:
         return J({"error": "fonte desativada no painel"}, 409)
+    rev = [it for it in items if it.get("_review")]
+    if rev:   # revisão de fotos: não passa pelos filtros, só atualiza os anúncios
+        st = apply_review(rev)
+        db.insert("extension_events", {"api_key_id": request.state.key["id"], "at": db.now_iso(), "kind": "revisao",
+                                       "detail": json.dumps(st)})
+        return J(st)
     for it in items:
         it.setdefault("platform", platform)
         it["_page"] = b.get("page")
@@ -1021,6 +1092,7 @@ routes = [
     Route("/api/home/only", home_only, methods=["POST"]),
     Route("/api/home/clear_nophone", home_clear_nophone, methods=["POST"]),
     Route("/api/home/run_now", home_run_now, methods=["POST"]),
+    Route("/api/home/review_now", home_review_now, methods=["POST"]),
     Route("/api/mode", mode),
     Route("/api/ext/known", ext_known),
     Route("/api/run_mode", run_mode),
