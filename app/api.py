@@ -170,6 +170,19 @@ async def home_run_now(request):
 
 
 @need_user
+async def home_captcha_clear(request):
+    """Tira o aviso de captcha do painel (todos os sites ou só um)."""
+    b = await body(request) if request.method == "POST" else {}
+    sites = db.get_setting("captcha_sites") or {}
+    if b.get("site"):
+        sites.pop(b["site"], None)
+    else:
+        sites = {}
+    db.set_setting("captcha_sites", sites)
+    return J({"ok": True})
+
+
+@need_user
 async def home_review_now(request):
     """Coloca a revisão de fotos dos anúncios já salvos no começo da fila da rodada atual."""
     rv = review_tasks()
@@ -1139,6 +1152,7 @@ routes = [
     Route("/api/home/clear_nophone", home_clear_nophone, methods=["POST"]),
     Route("/api/home/run_now", home_run_now, methods=["POST"]),
     Route("/api/home/review_now", home_review_now, methods=["POST"]),
+    Route("/api/home/captcha_clear", home_captcha_clear, methods=["POST"]),
     Route("/api/home/add_platforms", home_add_platforms, methods=["POST"]),
     Route("/api/mode", mode),
     Route("/api/ext/known", ext_known),

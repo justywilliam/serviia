@@ -130,15 +130,21 @@ async function collectPage(url, conf, t = {}) {
   const known = await knownUrls(url, t);
   const tab = await chrome.tabs.create({url, active: false});
   await trackTab(tab.id, true);
+  let keep = false;
   try {
     await waitLoad(tab.id); await sleep(rnd(3000, 6000));
     const unwatch = watchStop(tab.id);
     const items = await runInTab(tab.id, (o) => window.__serviia.collect(o), [{scroll_rounds: t.scroll_rounds ?? 3, delay_seconds: conf.delay_seconds, selectors: conf.selectors,
       known, known_stop: t.known_stop || 0, max_details: t.max_details, city: t.city || null, strict: !!t.strict, cities: t.cities || null}]).finally(unwatch) || [];
     if (!items.length) return {fetched: 0};
+    if (items.some(i => i && i._captcha)) keep = true;   // pediu captcha: a aba fica aberta para a pessoa resolver
     const platform = new URL(url).hostname.replace(/^(www|es)\./, "");
     return await call("/ext/ingest", {method: "POST", body: {platform, items, page: url, module: t.module || "servicos"}});
-  } finally { try { await chrome.tabs.remove(tab.id); } catch {} await trackTab(tab.id, false); }
+  } finally {
+    if (keep) { try { await chrome.scripting.executeScript({target: {tabId: tab.id}, func: () => { document.title = "⚠️ CAPTCHA — resuelve aquí · " + document.title; }}); } catch {} }
+    else { try { await chrome.tabs.remove(tab.id); } catch {} }
+    await trackTab(tab.id, false);
+  }
 }
 
 async function collectWhatsApp(t, conf) {

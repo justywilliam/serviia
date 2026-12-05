@@ -163,10 +163,20 @@ class Engine:
         self.start()
         db.log("info", "motor", "Robô reiniciado" + (" com nova carga inicial" if reset_initial else ""))
 
+    def _captcha_alerts(self):
+        """Aviso de captcha some sozinho depois de 3 horas (a aba já foi fechada e o robô tenta de novo depois)."""
+        from datetime import datetime, timedelta, timezone
+        sites = db.get_setting("captcha_sites") or {}
+        lim = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()
+        fresh = {k: v for k, v in sites.items() if (v or "") >= lim}
+        if fresh != sites:
+            db.set_setting("captcha_sites", fresh)
+        return fresh
+
     def status(self):
         return {"state": db.get_setting("engine_state", "parado"), "phase": db.get_setting("phase"),
                 "mode": config.APP_MODE, "round_once": bool(db.get_setting("round_once")),
-                "captcha_sites": db.get_setting("captcha_sites") or {},
+                "captcha_sites": self._captcha_alerts(),
                 "next_slot": self.next_slot() if config.IS_HOME else None,
                 "pending": len(db.get_setting("ext_pending") or []),
                 "thread_alive": bool(self._thread and self._thread.is_alive()),
