@@ -397,10 +397,9 @@ HOME_SETTINGS = dict(DEFAULT_SETTINGS, **{
     "client_default_months": 2,
     "home_rented_threshold": 5,
     # preços do painel do cliente (editáveis em Configurações). O desconto é calculado sobre o preço de 1 mês.
-    # actualizaciones = quantas vezes por dia o cliente desse plano recebe anúncios novos (1 = só o lote do dia, às 12h)
+    # actualizaciones = só o texto mostrado no cartão do plano (o robô busca 3 vezes por dia para todos)
     "home_plans": [{"meses": 1, "precio": 20, "actualizaciones": 1}, {"meses": 2, "precio": 25, "actualizaciones": 3},
                    {"meses": 3, "precio": 27, "destacado": True, "actualizaciones": 3}],
-    "home_basic_cutoff": "12:00",            # plano de 1 atualização/dia: vê os anúncios achados até as 12h (Espanha) de cada dia
     "home_promo_label": "Promoción de diciembre",
     "home_payments": ["Bizum", "Wise", "Revolut"],
     # depoimentos na página inicial (dá para desligar em Configurações)

@@ -296,10 +296,6 @@ async def listings(request):
     where = ["COALESCE(module,'servicos')='home'", "phone IS NOT NULL", "phone<>''", f"COALESCE(status,'nova') NOT IN ({hidden})",
              "id NOT IN (SELECT opportunity_id FROM rental_reports WHERE client_id=?)"]
     args = list(HIDDEN) + [request.state.client["id"]]
-    cut = basic_cutoff(request.state.client)
-    if cut:   # plano de 1 atualização por dia: só vê o que foi achado até o horário de corte do dia
-        where.append("discovered_at<?")
-        args.append(cut)
     ref = re.sub(r"\D", "", p.get("ref") or "")
     if ref:   # busca pelo código: mostra o anúncio mesmo que seja mais antigo
         where.append("id=?")
