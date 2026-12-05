@@ -441,6 +441,15 @@ def run_home():
             db.set_setting(k, v)
     if not db.get_setting("home_reclass_rooms_v1"):
         reclass_rooms()
+    if db.get_setting("home_fix_idealista_imgs_v4") is None:
+        # anúncios do idealista revisados com o leitor antigo (só 1 foto): revisa de novo com a galeria completa
+        try:
+            n = db.execute("UPDATE opportunities SET images='[]', reviewed_at=NULL WHERE COALESCE(module,'servicos')='home' "
+                           "AND platform LIKE '%idealista%' AND reviewed_at IS NOT NULL AND (images IS NULL OR images NOT LIKE '%,%')")
+            db.set_setting("home_fix_idealista_imgs_v4", n or 0)
+            db.set_setting("home_fix_idealista_imgs_v3", 0)
+        except Exception:
+            pass
     if db.get_setting("home_fix_idealista_imgs_v3") is None:
         # as primeiras fotos do idealista eram o "esqueleto" cinza de carregamento: limpa e revisa de novo
         try:
