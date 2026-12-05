@@ -8,7 +8,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, RedirectResponse
 from starlette.routing import Route
 
 from . import auth, config, db
@@ -355,6 +355,8 @@ async def report_rented(request):
     if not o:
         return J({"error": "no_existe"}, 404)
     cid = request.state.client["id"]
+    if request.state.client.get("email") == PREVIEW_EMAIL:   # visão do administrador não conta como aviso
+        return J({"ok": True, "reports": 0})
     if not db.one("SELECT id FROM rental_reports WHERE opportunity_id=? AND client_id=?", (oid, cid)):
         db.insert("rental_reports", {"opportunity_id": oid, "client_id": cid, "at": db.now_iso()})
     n = db.scalar("SELECT COUNT(*) AS n FROM rental_reports WHERE opportunity_id=?", (oid,))
@@ -371,11 +373,32 @@ def _admin(request):
     return u if u and u["role"] == "admin" else None
 
 
+PREVIEW_EMAIL = "vista-previa@servia.local"
+
+
+async def admin_preview(request):
+    """Administrador logado abre o portal exatamente como um cliente aprovado vê (cliente interno, fora da lista)."""
+    if not _admin(request):
+        return RedirectResponse("/admin", 303)
+    c = db.one("SELECT id FROM clients WHERE email=?", (PREVIEW_EMAIL,))
+    exp = (datetime.now(timezone.utc) + timedelta(days=3650)).isoformat()
+    if c:
+        cid = c["id"]
+        db.execute("UPDATE clients SET status='aprobado', expires_at=? WHERE id=?", (exp, cid))
+    else:
+        cid = db.insert("clients", {"name": "Vista previa (administrador)", "email": PREVIEW_EMAIL, "phone": "",
+                                    "password_hash": auth.hash_password(secrets.token_urlsafe(24)), "status": "aprobado",
+                                    "created_at": db.now_iso(), "expires_at": exp})
+    r = RedirectResponse("/", 303)
+    r.set_cookie(COOKIE, _new_session(cid), httponly=True, samesite="lax", max_age=SESSION_DAYS * 86400)
+    return r
+
+
 async def admin_list(request):
     if not _admin(request):
         return J({"error": "sem permissão"}, 403)
     rows = db.query("SELECT id, name, phone, email, status, notes, created_at, approved_at, last_login, expires_at, plan_months "
-                    "FROM clients ORDER BY CASE status WHEN 'pendiente' THEN 0 WHEN 'aprobado' THEN 1 ELSE 2 END, id DESC")
+                    "FROM clients WHERE email != 'vista-previa@servia.local' ORDER BY CASE status WHEN 'pendiente' THEN 0 WHEN 'aprobado' THEN 1 ELSE 2 END, id DESC")
     for r in rows:
         r["status"] = effective_status(r)
     return J({"items": rows, "default_months": int(db.get_setting("client_default_months", 2) or 2)})
@@ -464,5 +487,6 @@ routes = [
     Route("/api/c/opiniones", opinions),
     Route("/api/c/anuncios", listings),
     Route("/api/clients", admin_list),
+    Route("/admin/ver-como-cliente", admin_preview),
     Route("/api/clients/{id:int}", admin_item, methods=["PATCH", "DELETE"]),
 ]
