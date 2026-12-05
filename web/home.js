@@ -45,7 +45,8 @@ async function engine() {
       const m = await api("/engine/status");
       const st = {rodando: "🟢 rodando", pausado: "🟡 pausado", parado: "⚪ aguardando o próximo horário"}[m.state] || m.state;
       const nx = m.next_slot ? new Date(m.next_slot).toLocaleString("pt-BR", {timeZone: "Europe/Madrid", weekday: "short", hour: "2-digit", minute: "2-digit"}) : "—";
-      $("#eng").textContent = `Robô ${st}${m.state === "rodando" ? " · " + m.pending + " na fila" : " · próxima rodada: " + nx + " (Espanha)"}`;
+      const caps = Object.keys(m.captcha_sites || {});
+      $("#eng").textContent = `Robô ${st}${m.state === "rodando" ? " · " + m.pending + " na fila" : " · próxima rodada: " + nx + " (Espanha)"}${caps.length ? " · ⚠️ captcha em " + caps.join(", ") + ": abra o site e resolva" : ""}`;
       $("#onlyHome").classList.toggle("hidden", m.state === "rodando");
       $("#backAll").classList.add("hidden");
       $("#engStart").classList.toggle("hidden", m.state !== "pausado");

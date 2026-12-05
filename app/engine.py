@@ -166,6 +166,7 @@ class Engine:
     def status(self):
         return {"state": db.get_setting("engine_state", "parado"), "phase": db.get_setting("phase"),
                 "mode": config.APP_MODE, "round_once": bool(db.get_setting("round_once")),
+                "captcha_sites": db.get_setting("captcha_sites") or {},
                 "next_slot": self.next_slot() if config.IS_HOME else None,
                 "pending": len(db.get_setting("ext_pending") or []),
                 "thread_alive": bool(self._thread and self._thread.is_alive()),

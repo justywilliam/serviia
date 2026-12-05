@@ -157,7 +157,11 @@ VIEWS.dashboard = async () => {
   const headHome = `<div class="head"><div><h1>SERVIA Home — visão geral</h1><p class="muted">Robô: <b>${esc(e.state)}</b>${e.state === "rodando" ? ` · ${e.pending} páginas/grupos na fila desta rodada` : ""}
     · horários: <b>9h, 15h e 20h (Espanha)</b> · próxima rodada: <b>${e.next_slot ? fmt(e.next_slot) : "—"}</b></p></div>
   <div class="row"><button class="btn primary" data-eng="start">▶ Fazer uma rodada agora</button><button class="btn" data-eng="pause">⏸ Pausar</button><button class="btn danger" data-eng="stop">■ Parar</button></div></div>`;
-  view.innerHTML = (IS_HOME() ? headHome : `
+  const caps = Object.keys(e.captcha_sites || {});
+  const capBanner = caps.length ? `<div class="panel" style="border:2px solid #e0a100;background:#fff8e1"><b>⚠️ ${caps.map(esc).join(", ")} está pedindo captcha.</b>
+    Abra <a href="https://www.${esc(caps[0])}/" target="_blank">${esc(caps[0])}</a> no Chrome e clique em "continuar"/"no soy un robot".
+    Enquanto isso o robô segue com os outros sites e tenta esse de novo mais tarde.</div>` : "";
+  view.innerHTML = capBanner + (IS_HOME() ? headHome : `
   <div class="head"><div><h1>Visão geral</h1><p class="muted">Robô: <b>${esc(e.state)}</b> · fase: <b>${e.phase === "carga_inicial" ? "carga inicial (hoje, ontem, anteontem)" : "contínuo — só publicações novas"}</b> · último ciclo: ${ago(e.last_cycle)}</p></div>
   <div class="row"><button class="btn primary" data-eng="start">▶ Iniciar</button><button class="btn" data-eng="pause">⏸ Pausar</button>
   <button class="btn" data-eng="restart">↻ Reiniciar</button><button class="btn" data-eng="reset">Refazer carga inicial</button><button class="btn danger" data-eng="stop">■ Parar</button></div></div>`) + `

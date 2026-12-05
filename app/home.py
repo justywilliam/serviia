@@ -259,7 +259,15 @@ WALLAPOP_SLUG = {"Madrid": "madrid", "Barcelona": "barcelona", "Valencia": "vale
                  "Granada": "granada", "Palma de Mallorca": "palma-de-mallorca"}
 
 
-def portal_pages(platforms=("idealista", "milanuncios", "wallapop")):
+FOTOCASA_SLUG = {"Madrid": "madrid-capital", "Barcelona": "barcelona-capital", "Valencia": "valencia-capital",
+                 "Málaga": "malaga-capital", "Sevilla": "sevilla-capital", "Murcia": "murcia-capital",
+                 "Zaragoza": "zaragoza-capital", "Granada": "granada-capital", "Palma de Mallorca": "palma-de-mallorca"}
+HABITACLIA_SLUG = {"Madrid": "madrid", "Barcelona": "barcelona", "Valencia": "valencia", "Málaga": "malaga",
+                   "Sevilla": "sevilla", "Alicante": "alicante", "Murcia": "murcia", "Zaragoza": "zaragoza",
+                   "Granada": "granada", "Palma de Mallorca": "palma_de_mallorca"}
+
+
+def portal_pages(platforms=("idealista", "milanuncios", "wallapop", "fotocasa", "habitaclia")):
     """Lista de páginas (sempre ordenadas pelas mais novas). city = cidade da página; strict = a página é só daquela cidade;
     cities = cidades aceitas numa página de província (o robô só entra nos anúncios dessas cidades)."""
     pages = []
@@ -273,7 +281,16 @@ def portal_pages(platforms=("idealista", "milanuncios", "wallapop")):
             cities = [n for n, p, *_ in CITIES if p == prov]
             for kind in ("pisos-compartidos", "alquiler-de-pisos", "alquiler-de-casas"):
                 pages.append({"url": f"https://www.milanuncios.com/{kind}-en-{ms}/?orden=date&vendedor=part",
-                              "city": None, "strict": False, "cities": cities})
+                              "city": None, "strict": False, "cities": cities, "max_details": 15})
+    # Fotocasa e Habitaclia: o contato é por chat (sem telefone). Não abre os anúncios (max_details 0):
+    # só os cards sem link de imobiliária entram, em "Anuncios de terceros", com o link do anúncio.
+    if "fotocasa" in platforms:
+        for n, fs in FOTOCASA_SLUG.items():
+            pages.append({"url": f"https://www.fotocasa.es/es/alquiler/viviendas/{fs}/todas-las-zonas/l?sortType=publicationDate",
+                          "city": n, "strict": True, "max_details": 0})
+    if "habitaclia" in platforms:
+        for n, hs in HABITACLIA_SLUG.items():
+            pages.append({"url": f"https://www.habitaclia.com/alquiler-{hs}.htm", "city": n, "strict": True, "max_details": 0})
     if "wallapop" in platforms:
         for n, ws in WALLAPOP_SLUG.items():
             for kind in ("alquilar-habitacion", "alquilar-piso"):

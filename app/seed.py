@@ -410,7 +410,7 @@ HOME_SETTINGS = dict(DEFAULT_SETTINGS, **{
 
 HOME_EXTRA_SOURCES = [
     ("Home — portais de aluguel (extensão)",
-     {"platform": "portais-home", "builtin": ["idealista", "milanuncios", "wallapop"], "urls": []}, 1, "em_analise",
+     {"platform": "portais-home", "builtin": ["idealista", "milanuncios", "wallapop", "fotocasa", "habitaclia"], "urls": []}, 1, "em_analise",
      "Idealista (22 cidades), Milanuncios (só particulares, por província) e Wallapop. As páginas das cidades já vêm "
      "prontas (campo 'builtin'); em 'urls' dá para acrescentar outras páginas de lista, ordenadas pelas mais novas."),
     ("WhatsApp — grupos (Home)", {"platform": "whatsapp", "groups": []}, 0, "identificado",
@@ -441,6 +441,12 @@ def run_home():
             db.set_setting(k, v)
     if not db.get_setting("home_reclass_rooms_v1"):
         reclass_rooms()
+    # servidor já instalado: inclui Fotocasa e Habitaclia na fonte de portais
+    for src in db.query("SELECT id, config FROM sources WHERE connector='extension' AND COALESCE(module,'servicos')='home'"):
+        cfg = db.jload(src["config"], {}) or {}
+        if cfg.get("platform") == "portais-home" and cfg.get("builtin") and "fotocasa" not in cfg["builtin"]:
+            cfg["builtin"] = list(cfg["builtin"]) + ["fotocasa", "habitaclia"]
+            db.update("sources", src["id"], {"config": cfg})
     # servidor já instalado: completa planos e depoimentos com os campos novos, sem apagar o que foi editado
     plans = db.get_setting("home_plans") or []
     if any("actualizaciones" not in p for p in plans):

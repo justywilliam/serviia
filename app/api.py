@@ -3,6 +3,7 @@ import csv
 import io
 import json
 from datetime import timedelta
+from urllib.parse import urlparse
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
@@ -177,6 +178,27 @@ async def home_review_now(request):
         t["known_stop"] = 0
     db.set_setting("ext_pending", rv + pend)
     return J({"review_tasks": len(rv), "pending": len(rv) + len(pend)})
+
+
+@need_user
+async def home_add_platforms(request):
+    """Acrescenta à fila da rodada atual as páginas de portais novos (ex.: Fotocasa, Habitaclia), intercaladas no fim."""
+    b = await body(request)
+    from .home import portal_pages
+    plats = b.get("platforms") or []
+    pend = db.get_setting("ext_pending") or []
+    keys = {t.get("key") for t in pend}
+    new = []
+    for pg in portal_pages(plats):
+        key = f"p:{pg['url']}"
+        if key in keys:
+            continue
+        new.append({"type": "page", "key": key, "module": "home", "url": pg["url"], "name": pg["url"],
+                    "scroll_rounds": int(db.get_setting("home_page_scroll_rounds", 10)), "city": pg.get("city"),
+                    "strict": bool(pg.get("strict")), "cities": pg.get("cities"), "max_details": pg.get("max_details", 0),
+                    "known_stop": int(db.get_setting("home_known_stop", 10))})
+    db.set_setting("ext_pending", pend + new)
+    return J({"added": len(new), "pending": len(pend) + len(new)})
 
 
 async def mode(request):
@@ -700,7 +722,8 @@ def _ext_tasks(s, pages, groups, fb, advance=False):
             info = info if isinstance(info, dict) else {"url": info}
             url = info["url"]
             page_tasks.append({"type": "page", "key": f"p:{url}", "module": mod, "url": url, "name": url, "scroll_rounds": 2,
-                               "city": info.get("city"), "strict": bool(info.get("strict")), "cities": info.get("cities")})
+                               "city": info.get("city"), "strict": bool(info.get("strict")), "cities": info.get("cities"),
+                               **({"max_details": info["max_details"]} if "max_details" in info else {})})
         if advance:
             db.set_setting("ext_page_cursor", (pc + k) % len(pages))
     group_tasks = []
@@ -875,7 +898,7 @@ def _build_tasks(s, advance):
         for t in tasks:
             t["module"] = "home"
             t["known_stop"] = 0 if str(t.get("key", "")).startswith("r:") else int(s.get("home_known_stop", 10))
-            t["max_details"] = int(s.get("home_max_details", 40))
+            t["max_details"] = int(t["max_details"]) if "max_details" in t else int(s.get("home_max_details", 40))
     return tasks
 
 
@@ -915,6 +938,10 @@ async def ext_task_done(request):
     b = await body(request)
     pend = db.get_setting("ext_pending") or []
     left = [t for t in pend if t.get("key") != b.get("key")]
+    req = db.get_setting("captcha_requeue") or []
+    if b.get("key") in req:   # página que deu captcha: volta para o fim da fila (tenta de novo depois)
+        left += [t for t in pend if t.get("key") == b.get("key")]
+        db.set_setting("captcha_requeue", [k for k in req if k != b.get("key")])
     db.set_setting("ext_pending", left)
     # só encerra a rodada se a lista desta rodada já foi montada e esvaziou (uma tarefa antiga que termina
     # logo depois de "Fazer uma rodada agora" não pode encerrar a rodada nova)
@@ -972,6 +999,25 @@ async def ext_ingest(request):
     src = _ext_source(platform, module)
     if not src["active"]:
         return J({"error": "fonte desativada no painel"}, 409)
+    # site pediu captcha: a página volta para o fim da fila e o robô segue com os outros sites
+    cap = [it for it in items if it.get("_captcha")]
+    items = [it for it in items if not it.get("_captcha")]
+    host = (urlparse(b.get("page") or "").hostname or "").replace("www.", "").replace("es.", "")
+    if cap:
+        sites = db.get_setting("captcha_sites") or {}
+        sites[host] = db.now_iso()
+        db.set_setting("captcha_sites", sites)
+        req = db.get_setting("captcha_requeue") or []
+        key = next((t.get("key") for t in (db.get_setting("ext_pending") or []) if t.get("url") == b.get("page")), None)
+        if key and key not in req:
+            db.set_setting("captcha_requeue", req + [key])
+        db.log("warn", "extensão", f"{host} pediu captcha: a página ficou para depois. Abra {host} no Chrome e resolva.")
+    elif host and items:
+        sites = db.get_setting("captcha_sites") or {}
+        if sites.pop(host, None):
+            db.set_setting("captcha_sites", sites)
+    if not items:
+        return J({"fetched": 0, "new": 0, "merged": 0, "captcha": bool(cap)})
     rev = [it for it in items if it.get("_review")]
     if rev:   # revisão de fotos: não passa pelos filtros, só atualiza os anúncios
         st = apply_review(rev)
@@ -1093,6 +1139,7 @@ routes = [
     Route("/api/home/clear_nophone", home_clear_nophone, methods=["POST"]),
     Route("/api/home/run_now", home_run_now, methods=["POST"]),
     Route("/api/home/review_now", home_review_now, methods=["POST"]),
+    Route("/api/home/add_platforms", home_add_platforms, methods=["POST"]),
     Route("/api/mode", mode),
     Route("/api/ext/known", ext_known),
     Route("/api/run_mode", run_mode),

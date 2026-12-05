@@ -100,7 +100,7 @@
   // Link do ANÚNCIO (nunca da agência, da foto ou da lista) em cada portal
   const AD_LINK = [
     /idealista\.com\/(?:[a-z]{2}\/)?inmueble\/\d+/, /fotocasa\.es\/(?:[a-z]{2}\/)?(?:alquiler|rent)\/.+\/\d+\/d/, /milanuncios\.com\/[^?#]+-\d+\.htm/,
-    /wallapop\.com\/item\//, /habitaclia\.com\/[^?#]*-i\d+/, /pisos\.com\/alquilar\/[^?#]+\d/,
+    /wallapop\.com\/item\//, /habitaclia\.com\/[^?#]*-i\d+/, /habitaclia\.com\/alquiler\/.+\/d$/, /pisos\.com\/alquilar\/[^?#]+\d/,
     /enalquiler\.com\/[^?#]*\d{4,}/, /spotahome\.com\/[^?#]*\/\d{4,}/, /rentyournest\.com\/[^?#]*(propiedad|property|anuncio)/];
   // Idealista mostra o anúncio traduzido (/pt/, /en/...) conforme o idioma do navegador: sempre usa o original (espanhol)
   function esUrl(h) { return (h || "").replace(/(idealista\.com)\/(?:pt|en|ca|fr|de|it|da|fi|no|nl|pl|ro|ru|sv|el|zh|uk)\//, "$1/"); }
@@ -116,7 +116,7 @@
   }
   // particular x profissional, pelo que o próprio site mostra
   function sellerOf(n) {
-    if (n.querySelector('.logo-branding, [class*="logo-branding"], [class*="agency-logo" i], [class*="AgencyLogo"]')) return "profesional";
+    if (n.querySelector('.logo-branding, [class*="logo-branding"], [class*="agency-logo" i], [class*="AgencyLogo"], a[href*="/inmobiliaria/"], a[href*="/inmobiliarias/"], a[href*="/agencia/"]')) return "profesional";
     const t = (n.innerText || "");
     if (/\bProfesional\b/.test(t)) return "profesional";
     if (/\bParticular\b/.test(t)) return "particular";
@@ -223,9 +223,9 @@
   // "Não sou robô": o robô NÃO clica. Avisa no título da aba, mostra a verificação e espera a pessoa resolver.
   function hasCaptcha(doc) {
     try {
-      if (doc.querySelector('iframe[src*="captcha" i], iframe[src*="recaptcha" i], iframe[src*="hcaptcha" i], iframe[src*="challenges.cloudflare" i], #cf-challenge-running')) return true;
+      if (doc.querySelector('iframe[src*="captcha" i], iframe[src*="recaptcha" i], iframe[src*="hcaptcha" i], iframe[src*="challenges.cloudflare" i], iframe[src*="geetest" i], .geetest_holder, #cf-challenge-running')) return true;
       const t = (doc.body && doc.body.innerText || "").slice(0, 4000);
-      return /no eres un robot|no soy un robot|not a robot|n[aã]o sou (um )?rob[oô]|verifica(r|ci[oó]n)? que eres humano|confirm you are human|unusual traffic|tr[aá]fico inusual|acceso bloqueado/i.test(t);
+      return /no eres un robot|no soy un robot|not a robot|n[aã]o sou (um )?rob[oô]|verifica(r|ci[oó]n)? que eres humano|confirm you are human|unusual traffic|tr[aá]fico inusual|acceso bloqueado|completa el captcha|algo se detuvo/i.test(t);
     } catch { return false; }
   }
   async function waitHuman(doc, frame) {
@@ -255,11 +255,7 @@
       try {
         let doc = f.contentDocument;
         await sleep(rnd(700, 1200));
-        if (hasCaptcha(doc)) {
-          await waitHuman(doc, f);
-          await sleep(2000);
-          doc = f.contentDocument;    // depois da verificação a página do anúncio recarrega
-        }
+        if (hasCaptcha(doc)) { window.__serviiaCaptcha = true; return null; }
         // aceita cookies só do necessário, se aparecer
         [...doc.querySelectorAll("button")].find(b => /^(rechazar|solo necesarias|continuar sin aceptar)/i.test((b.innerText || "").trim()))?.click();
         const btns = [...new Set([...doc.querySelectorAll(PHONE_BTN_SEL),
@@ -299,7 +295,7 @@
     const [dmin, dmax] = opts.detail_delay || [1.2, 2.5];   // pausa entre um anúncio e outro (a pausa entre sites continua maior)
     let n = 0;
     for (const it of items) {
-      if (!it._ad || it._known || n >= max || window.__serviiaStop) continue;
+      if (!it._ad || it._known || n >= max || window.__serviiaStop || window.__serviiaCaptcha) continue;
       if (it.seller === "profesional") continue;              // imobiliária: nem abre
       if (skipByCard(it.text)) continue;                      // o próprio card já mostra que não serve
       if (!inCities(it.text, opts.cities)) continue;          // página de província: só as cidades do SERVIA Home
@@ -323,6 +319,7 @@
     for (const r of list) {
       if (window.__serviiaStop) break;
       const d = await detail(r.url);
+      if (window.__serviiaCaptcha) break;
       out.push({id: r.id, images: d ? (d.images || []) : [], gone: d ? !!d.gone : false, ok: !!d});
       await sleep(rnd(dmin, dmax) * 1000);
     }
@@ -355,12 +352,16 @@
     const maxRounds = opts.max_rounds ?? opts.scroll_rounds ?? 8;
     const cutoff = opts.cutoff || 0;
     const [dmin, dmax] = opts.delay_seconds || [4, 9];
+    window.__serviiaCaptcha = false;
+    if (hasCaptcha(document)) return [{_captcha: true, url: location.href, text: "captcha"}];
     // revisão de fotos dos anúncios já salvos (a lista vem do servidor dentro de "city")
     if (typeof opts.city === "string" && opts.city.startsWith("__review__:")) {
       let list = [];
       try { list = JSON.parse(opts.city.slice(11)); } catch {}
       const r = await review(list, opts);
-      return r.map(x => ({_review: true, id: x.id, images: x.images, gone: x.gone, ok: x.ok, url: "review:" + x.id, text: "review"}));
+      const res = r.map(x => ({_review: true, id: x.id, images: x.images, gone: x.gone, ok: x.ok, url: "review:" + x.id, text: "review"}));
+      if (window.__serviiaCaptcha) res.push({_captcha: true, url: location.href, text: "captcha"});
+      return res;
     }
     const all = new Map();
     let dry = 0, oldStreak = 0, knownStreak = 0;
@@ -428,6 +429,7 @@
     // portais (Idealista, Fotocasa...): entra em cada anúncio para pegar o telefone e o texto completo
     if (!location.hostname.includes("facebook.com") && opts.details !== false) await enrich(res, opts);
     if (known.size) res = res.filter(it => !it._known);     // os já conhecidos nem voltam para o servidor
+    if (window.__serviiaCaptcha) res.push({_captcha: true, url: location.href, text: "captcha"});
     return res;
   }
 
