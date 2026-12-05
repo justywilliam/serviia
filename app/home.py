@@ -181,7 +181,28 @@ def parse_rooms(norm):
     return None
 
 
-def classify_home(title, text, locs=None, area=None, hint=None, seller=None, strict_city=False):
+# página de busca que só tem quartos (o próprio site já separa)
+ROOM_PAGE = re.compile(r"alquiler-habitacion|pisos-compartidos|alquilar-habitacion|/habitaciones/", re.I)
+# "Habitación en Calle X" (card do idealista), "alquilo habitación en piso de 4", "4 chicas", "compartir piso"...
+ROOM_TEXT = re.compile(r"^\W*(\d+ \d+ )?(\w+ ){0,6}?habitacion (en|dentro de|disponible en|libre en) |"
+                       r"\b(alquilo|alquila|se alquila|alquilamos|ofrezco|tengo|disponible) (una |mi |)(habitacion|cuarto)\b|"
+                       r"\bhabitacion (en|dentro de) (un |una |el |la |)(piso|casa|chalet|apartamento|vivienda|atico|duplex)\b|"
+                       r"\b\d (chicas|chicos|chicas y chicos|chicos y chicas|personas|companeros|companeras|estudiantes)\b")
+
+
+def is_room_listing(norm, price=None, page=None):
+    """Aluga-se UM quarto (mesmo que o texto diga 'piso de 4 habitaciones' — é o tamanho do piso, não o anúncio)."""
+    if page and ROOM_PAGE.search(page):
+        return True
+    if ROOM_TEXT.search(norm):
+        return True
+    if price and price <= 700 and re.search(r"\b(habitacion|cuarto|quarto|room)\b", norm) and \
+            re.search(r"\b(compartid\w*|companer\w*|chicas?|chicos?|gastos incluidos|estudiantes?)\b", norm):
+        return True
+    return False
+
+
+def classify_home(title, text, locs=None, area=None, hint=None, seller=None, strict_city=False, page=None):
     full = f"{title or ''}\n{text or ''}"
     norm = normalize(full)
     loc = detect_city(full, hint, strict_city)
@@ -203,8 +224,10 @@ def classify_home(title, text, locs=None, area=None, hint=None, seller=None, str
     term = "temporada" if (SEASON.search(norm) and not LONG.search(norm)) else "longa"
     # tipo
     rooms = parse_rooms(norm)
-    if SINGLE_ROOM.search(norm) and not (rooms and re.search(r"\b(piso|apartamento|casa|chalet|vivienda) (de )?\d", norm)
-                                         and not re.search(r"compartid|companer", norm)):
+    if is_room_listing(norm, parse_price(full), page):
+        cat = "home-quarto"     # rooms = quartos do piso (informação), o anúncio é de 1 quarto
+    elif SINGLE_ROOM.search(norm) and not (rooms and re.search(r"\b(piso|apartamento|casa|chalet|vivienda) (de )?\d", norm)
+                                           and not re.search(r"compartid|companer", norm)):
         cat = "home-quarto"
     elif STUDIO.search(norm):
         cat = "home-estudio"

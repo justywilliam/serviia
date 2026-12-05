@@ -267,7 +267,7 @@ def process(ctx, item):
     if ctx.module == "home":
         from .home import classify_home
         c = classify_home(title, text, ctx.locs, ctx.home_area, hint=item.get("city_hint") or item.get("location_hint"),
-                          seller=item.get("seller"), strict_city=bool(item.get("city_strict")))
+                          seller=item.get("seller"), strict_city=bool(item.get("city_strict")), page=item.get("_page"))
         if c["intent"] != "aluga":
             return _discard(ctx, item, c["intent"] if c["intent"] in DISCARD_REASONS else "indefinido")
         if not c["category_slug"]:

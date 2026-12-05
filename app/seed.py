@@ -418,10 +418,28 @@ HOME_EXTRA_SOURCES = [
 ]
 
 
+def reclass_rooms():
+    """Corrige anúncios de QUARTO que tinham ido para as abas de pisos ('Habitación en … 3 hab.' = piso de 3 quartos)."""
+    from .home import CATEGORIES as HC, is_room_listing, parse_price
+    from .textutil import normalize
+    n = 0
+    for o in db.query("SELECT id, title, text, price FROM opportunities WHERE COALESCE(module,'servicos')='home' "
+                      "AND category_slug<>'home-quarto'"):
+        full = f"{o['title'] or ''}\n{o['text'] or ''}"
+        if is_room_listing(normalize(full), o["price"] or parse_price(full)):
+            db.update("opportunities", o["id"], {"category_slug": "home-quarto", "service_label": dict(HC)["home-quarto"]})
+            n += 1
+    db.set_setting("home_reclass_rooms_v1", n)
+    if n:
+        db.log("info", "home", f"{n} anúncios de quarto corrigidos (estavam nas abas de pisos)")
+
+
 def run_home():
     for k, v in HOME_SETTINGS.items():
         if db.get_setting(k) is None:
             db.set_setting(k, v)
+    if not db.get_setting("home_reclass_rooms_v1"):
+        reclass_rooms()
     # servidor já instalado: completa planos e depoimentos com os campos novos, sem apagar o que foi editado
     plans = db.get_setting("home_plans") or []
     if any("actualizaciones" not in p for p in plans):
