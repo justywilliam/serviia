@@ -3,12 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SERVIA Home — Alquileres directos con el propietario</title>
-<meta name="description" content="Alquileres sin la burocracia de las inmobiliarias. Negocia directamente con el propietario.">
+<title>SERVIA Home — Alquiler sin agencia: pisos y habitaciones de particulares en España</title>
+<meta name="description" content="Alquila sin inmobiliaria y sin comisiones. Pisos, estudios y habitaciones de particulares en Madrid, Barcelona, Valencia, Málaga, Sevilla, Alicante y 16 ciudades más, con el teléfono del propietario.">
+<meta name="keywords" content="alquiler sin agencia, alquiler particular, piso de particular, habitación particular, alquilar sin comisión, alquiler directo propietario, alquiler Madrid particular, alquiler Valencia particular, alquiler Alicante particular">
+<meta property="og:title" content="SERVIA Home — Alquiler directo con el propietario">
+<meta property="og:description" content="Pisos y habitaciones de particulares, sin comisiones de inmobiliaria. 22 ciudades de España.">
+<meta property="og:image" content="/static/img/servia-home-logo-900.png">
+<meta property="og:type" content="website">
 <link rel="icon" type="image/png" href="/static/img/servia-home-icon.png">
 <link rel="stylesheet" href="/static/cliente.css">
 </head>
-<body>
+<body id="top">
 
 <!-- barra superior: logo + idiomas -->
 <header class="bar">
@@ -68,6 +73,76 @@
     </div>
   </div>
 </section>
+
+<!-- apresentação (só para quem ainda não entrou) -->
+<div id="vLanding" class="landing hidden">
+  <section class="sec" id="como">
+    <div class="sec-in">
+      <h2 data-i18n="como_t">Cómo funciona</h2>
+      <p class="sec-sub" data-i18n="como_s">Encontrar casa sin intermediarios, en tres pasos.</p>
+      <div class="steps">
+        <div class="step"><div class="num">1</div><h3 data-i18n="p1_t">Crea tu cuenta</h3><p data-i18n="p1_p">Regístrate en un minuto con tu nombre, teléfono y correo.</p></div>
+        <div class="step"><div class="num">2</div><h3 data-i18n="p2_t">Activa tu acceso</h3><p data-i18n="p2_p">Escríbenos por WhatsApp, realiza el pago y activamos tu cuenta al momento.</p></div>
+        <div class="step"><div class="num">3</div><h3 data-i18n="p3_t">Llama al propietario</h3><p data-i18n="p3_p">Ves cada anuncio con el teléfono del dueño y negocias directamente con él.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec alt" id="ahorro">
+    <div class="sec-in">
+      <h2 data-i18n="cmp_t">¿Por qué alquilar sin inmobiliaria?</h2>
+      <p class="sec-sub" data-i18n="cmp_s">La ley prohíbe cobrar al inquilino los honorarios de la agencia, pero algunas los disfrazan de «gestión» o «estudio de solvencia». Con un propietario particular no hay intermediarios ni cargos de agencia.</p>
+      <div class="cmp">
+        <div class="cmp-col bad"><h3 data-i18n="cmp_a">Con inmobiliaria</h3><ul>
+          <li data-i18n="cmp_a1">Cargos de «gestión» o «estudio de solvencia»</li><li data-i18n="cmp_a2">Intermediarios entre tú y el dueño</li>
+          <li data-i18n="cmp_a3">Más papeleo y más espera</li><li data-i18n="cmp_a4">Condiciones poco flexibles</li></ul></div>
+        <div class="cmp-col good"><h3>SERVIA Home</h3><ul>
+          <li data-i18n="cmp_b1">Sin comisiones de agencia</li><li data-i18n="cmp_b2">Hablas directamente con el propietario</li>
+          <li data-i18n="cmp_b3">Anuncios nuevos varias veces al día</li><li data-i18n="cmp_b4">Negocias tú: precio, fechas y condiciones</li></ul></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="ciudades">
+    <div class="sec-in">
+      <h2 data-i18n="ciu_t">Alquiler de particulares en 22 ciudades</h2>
+      <p class="sec-sub" data-i18n="ciu_s">Pisos, estudios y habitaciones publicados por sus dueños.</p>
+      <div class="city-chips" id="cityChips"></div>
+    </div>
+  </section>
+
+  <section class="sec alt hidden" id="opiniones">
+    <div class="sec-in">
+      <h2 data-i18n="op_t">Lo que dicen nuestros clientes</h2>
+      <div class="quotes" id="quotes"></div>
+    </div>
+  </section>
+
+  <section class="sec" id="faq">
+    <div class="sec-in narrow">
+      <h2 data-i18n="faq_t">Preguntas frecuentes</h2>
+      <details><summary data-i18n="f1_q">¿Los anuncios son de particulares?</summary><p data-i18n="f1_a">Sí. Solo mostramos anuncios publicados por propietarios particulares. Los anuncios de inmobiliarias y agencias se descartan.</p></details>
+      <details><summary data-i18n="f2_q">¿Cómo activo mi cuenta?</summary><p data-i18n="f2_a">Después de registrarte, escríbenos por WhatsApp. Te explicamos el precio, realizas el pago y activamos tu acceso.</p></details>
+      <details><summary data-i18n="f3_q">¿Cada cuánto hay anuncios nuevos?</summary><p data-i18n="f3_a">Buscamos anuncios nuevos tres veces al día, todos los días.</p></details>
+      <details><summary data-i18n="f4_q">¿Todos los anuncios tienen teléfono?</summary><p data-i18n="f4_a">Sí. Solo publicamos anuncios con el teléfono del propietario, para que puedas llamar o escribir por WhatsApp directamente.</p></details>
+      <details><summary data-i18n="f5_q">¿Hay que pagar comisión al propietario o a SERVIA Home?</summary><p data-i18n="f5_a">No pagas comisión de agencia. Solo pagas tu acceso a la plataforma; lo que acuerdes con el propietario es entre vosotros.</p></details>
+    </div>
+  </section>
+
+  <section class="cta">
+    <div class="sec-in">
+      <h2 data-i18n="cta_t">Tu próxima casa, directamente con su dueño</h2>
+      <div class="cta-btns"><a href="#top" class="btn primary" id="ctaReg" data-i18n="crear">Crear cuenta</a>
+        <a class="btn wa-btn" id="ctaWa" target="_blank" rel="noopener" data-i18n="cta_wa">Hablar por WhatsApp</a></div>
+    </div>
+  </section>
+</div>
+
+<!-- botão flutuante do WhatsApp -->
+<a class="wa-float" id="waFloat" target="_blank" rel="noopener" aria-label="WhatsApp">
+  <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path fill="#fff" d="M16 3C8.8 3 3 8.7 3 15.8c0 2.5.7 4.9 2 7L3 29l6.4-2c2 1.1 4.3 1.6 6.6 1.6 7.2 0 13-5.7 13-12.8S23.2 3 16 3zm0 23.4c-2.1 0-4.1-.6-5.8-1.6l-.4-.2-3.8 1.2 1.2-3.7-.3-.4c-1.1-1.7-1.7-3.7-1.7-5.8C5.2 10 10 5.3 16 5.3S26.8 10 26.8 15.8 22 26.4 16 26.4zm5.9-7.8c-.3-.2-1.9-.9-2.2-1s-.5-.2-.7.2-.8 1-1 1.2-.4.2-.7.1c-.3-.2-1.4-.5-2.6-1.6-1-.9-1.6-1.9-1.8-2.2s0-.5.1-.6l.5-.6c.2-.2.2-.4.3-.6s0-.4 0-.6l-1-2.4c-.3-.6-.5-.5-.7-.5h-.6c-.2 0-.6.1-.9.4s-1.2 1.1-1.2 2.8 1.2 3.2 1.4 3.4c.2.2 2.4 3.6 5.8 5 .8.3 1.4.5 1.9.7.8.3 1.5.2 2.1.1.6-.1 1.9-.8 2.2-1.5.3-.7.3-1.4.2-1.5-.1-.2-.3-.3-.6-.4z"/></svg>
+  <span data-i18n="wa_float">¿Dudas? Escríbenos</span>
+</a>
 
 <!-- cadastro aguardando aprovação -->
 <section id="vPending" class="pending hidden">

@@ -32,6 +32,45 @@ const T = {
     e_nombre: "Escribe tu nombre y apellidos.", e_email: "Correo no válido.", e_tel: "Teléfono no válido.",
     e_pass: "La contraseña no cumple los requisitos.", e_pass2: "Las contraseñas no coinciden.", e_gen: "Algo ha fallado. Inténtalo de nuevo.",
     aun_pendiente: "Tu cuenta sigue en revisión.",
+    como_t: "Cómo funciona",
+    como_s: "Encontrar casa sin intermediarios, en tres pasos.",
+    p1_t: "Crea tu cuenta",
+    p1_p: "Regístrate en un minuto con tu nombre, teléfono y correo.",
+    p2_t: "Activa tu acceso",
+    p2_p: "Escríbenos por WhatsApp, realiza el pago y activamos tu cuenta al momento.",
+    p3_t: "Llama al propietario",
+    p3_p: "Ves cada anuncio con el teléfono del dueño y negocias directamente con él.",
+    cmp_t: "¿Por qué alquilar sin inmobiliaria?",
+    cmp_s: "La ley prohíbe cobrar al inquilino los honorarios de la agencia, pero algunas los disfrazan de «gestión» o «estudio de solvencia». Con un propietario particular no hay intermediarios ni cargos de agencia.",
+    cmp_a: "Con inmobiliaria",
+    cmp_a1: "Cargos de «gestión» o «estudio de solvencia»",
+    cmp_a2: "Intermediarios entre tú y el dueño",
+    cmp_a3: "Más papeleo y más espera",
+    cmp_a4: "Condiciones poco flexibles",
+    cmp_b1: "Sin comisiones de agencia",
+    cmp_b2: "Hablas directamente con el propietario",
+    cmp_b3: "Anuncios nuevos varias veces al día",
+    cmp_b4: "Negocias tú: precio, fechas y condiciones",
+    ciu_t: "Alquiler de particulares en 22 ciudades",
+    ciu_s: "Pisos, estudios y habitaciones publicados por sus dueños.",
+    op_t: "Lo que dicen nuestros clientes",
+    faq_t: "Preguntas frecuentes",
+    f1_q: "¿Los anuncios son de particulares?",
+    f1_a: "Sí. Solo mostramos anuncios publicados por propietarios particulares. Los anuncios de inmobiliarias y agencias se descartan.",
+    f2_q: "¿Cómo activo mi cuenta?",
+    f2_a: "Después de registrarte, escríbenos por WhatsApp. Te explicamos el precio, realizas el pago y activamos tu acceso.",
+    f3_q: "¿Cada cuánto hay anuncios nuevos?",
+    f3_a: "Buscamos anuncios nuevos tres veces al día, todos los días.",
+    f4_q: "¿Todos los anuncios tienen teléfono?",
+    f4_a: "Sí. Solo publicamos anuncios con el teléfono del propietario, para que puedas llamar o escribir por WhatsApp directamente.",
+    f5_q: "¿Hay que pagar comisión al propietario o a SERVIA Home?",
+    f5_a: "No pagas comisión de agencia. Solo pagas tu acceso a la plataforma; lo que acuerdes con el propietario es entre vosotros.",
+    cta_t: "Tu próxima casa, directamente con su dueño",
+    cta_wa: "Hablar por WhatsApp",
+    wa_float: "¿Dudas? Escríbenos",
+    activar_wa: "Activar mi acceso por WhatsApp",
+    wa_msg: "Hola, vengo de la página de SERVIA Home y quiero información para activar mi acceso.",
+    wa_msg_reg: "Hola, soy {n} ({e}). Me acabo de registrar en SERVIA Home y quiero activar mi acceso.",
     soporte: "Hablar con soporte", hasta: d => `Acceso hasta ${d}`,
     venc_t: "Tu acceso ha caducado",
     venc_p: "Comprueba que tu mensualidad está al día. Si crees que es un error, contacta con nuestro soporte y lo resolvemos.",
@@ -65,6 +104,45 @@ const T = {
     e_nombre: "Escreva seu nome e sobrenome.", e_email: "E-mail inválido.", e_tel: "Telefone inválido.",
     e_pass: "A senha não cumpre os requisitos.", e_pass2: "As senhas não são iguais.", e_gen: "Algo deu errado. Tente de novo.",
     aun_pendiente: "Sua conta ainda está em análise.",
+    como_t: "Como funciona",
+    como_s: "Encontrar casa sem intermediários, em três passos.",
+    p1_t: "Crie sua conta",
+    p1_p: "Cadastre-se em um minuto com seu nome, telefone e e-mail.",
+    p2_t: "Ative seu acesso",
+    p2_p: "Fale com a gente pelo WhatsApp, faça o pagamento e ativamos sua conta na hora.",
+    p3_t: "Ligue para o proprietário",
+    p3_p: "Você vê cada anúncio com o telefone do dono e negocia direto com ele.",
+    cmp_t: "Por que alugar sem imobiliária?",
+    cmp_s: "A lei proíbe cobrar do inquilino os honorários da imobiliária, mas algumas disfarçam como «gestão» ou «estudo de solvência». Com um proprietário particular não há intermediário nem taxa de imobiliária.",
+    cmp_a: "Com imobiliária",
+    cmp_a1: "Taxas de «gestão» ou «estudo de solvência»",
+    cmp_a2: "Intermediários entre você e o dono",
+    cmp_a3: "Mais papelada e mais espera",
+    cmp_a4: "Condições pouco flexíveis",
+    cmp_b1: "Sem comissão de imobiliária",
+    cmp_b2: "Você fala direto com o proprietário",
+    cmp_b3: "Anúncios novos várias vezes por dia",
+    cmp_b4: "Você negocia: preço, datas e condições",
+    ciu_t: "Aluguel de particulares em 22 cidades",
+    ciu_s: "Apartamentos, estúdios e quartos anunciados pelos próprios donos.",
+    op_t: "O que dizem nossos clientes",
+    faq_t: "Perguntas frequentes",
+    f1_q: "Os anúncios são de particulares?",
+    f1_a: "Sim. Só mostramos anúncios publicados por proprietários particulares. Os anúncios de imobiliárias são descartados.",
+    f2_q: "Como ativo minha conta?",
+    f2_a: "Depois de se cadastrar, fale com a gente pelo WhatsApp. Explicamos o preço, você faz o pagamento e ativamos seu acesso.",
+    f3_q: "Com que frequência aparecem anúncios novos?",
+    f3_a: "Buscamos anúncios novos três vezes por dia, todos os dias.",
+    f4_q: "Todos os anúncios têm telefone?",
+    f4_a: "Sim. Só publicamos anúncios com o telefone do proprietário, para você ligar ou mandar WhatsApp direto.",
+    f5_q: "Tenho que pagar comissão ao proprietário ou ao SERVIA Home?",
+    f5_a: "Você não paga comissão de imobiliária. Paga só o acesso à plataforma; o que combinar com o proprietário é entre vocês.",
+    cta_t: "Sua próxima casa, direto com o dono",
+    cta_wa: "Falar pelo WhatsApp",
+    wa_float: "Dúvidas? Fale com a gente",
+    activar_wa: "Ativar meu acesso pelo WhatsApp",
+    wa_msg: "Olá, vim da página do SERVIA Home e quero informações para ativar meu acesso.",
+    wa_msg_reg: "Olá, sou {n} ({e}). Acabei de me cadastrar no SERVIA Home e quero ativar meu acesso.",
     soporte: "Falar com o suporte", hasta: d => `Acesso até ${d}`,
     venc_t: "Seu acesso expirou",
     venc_p: "Confira se a sua mensalidade está em dia. Se isso for um engano, fale com o nosso suporte que resolvemos.",
@@ -98,6 +176,45 @@ const T = {
     e_nombre: "Enter your first and last name.", e_email: "Invalid email.", e_tel: "Invalid phone number.",
     e_pass: "The password doesn't meet the requirements.", e_pass2: "Passwords don't match.", e_gen: "Something went wrong. Please try again.",
     aun_pendiente: "Your account is still under review.",
+    como_t: "How it works",
+    como_s: "Find a home without middlemen, in three steps.",
+    p1_t: "Create your account",
+    p1_p: "Sign up in a minute with your name, phone and email.",
+    p2_t: "Activate your access",
+    p2_p: "Message us on WhatsApp, make the payment and we activate your account right away.",
+    p3_t: "Call the owner",
+    p3_p: "Every listing shows the owner's phone so you can deal with them directly.",
+    cmp_t: "Why rent without an agency?",
+    cmp_s: "The law bans charging tenants the agency's fees, but some agencies disguise them as 'management' or 'credit check' fees. With a private landlord there are no middlemen and no agency charges.",
+    cmp_a: "With an agency",
+    cmp_a1: "'Management' or 'credit check' fees",
+    cmp_a2: "Middlemen between you and the owner",
+    cmp_a3: "More paperwork and more waiting",
+    cmp_a4: "Rigid conditions",
+    cmp_b1: "No agency fees",
+    cmp_b2: "You talk directly to the owner",
+    cmp_b3: "New listings several times a day",
+    cmp_b4: "You negotiate price, dates and terms",
+    ciu_t: "Private rentals in 22 cities",
+    ciu_s: "Flats, studios and rooms listed by their owners.",
+    op_t: "What our clients say",
+    faq_t: "Frequently asked questions",
+    f1_q: "Are the listings from private landlords?",
+    f1_a: "Yes. We only show listings posted by private owners. Agency listings are filtered out.",
+    f2_q: "How do I activate my account?",
+    f2_a: "After signing up, message us on WhatsApp. We tell you the price, you pay and we activate your access.",
+    f3_q: "How often are there new listings?",
+    f3_a: "We look for new listings three times a day, every day.",
+    f4_q: "Do all listings have a phone number?",
+    f4_a: "Yes. We only publish listings with the owner's phone, so you can call or WhatsApp them directly.",
+    f5_q: "Do I pay a commission to the owner or to SERVIA Home?",
+    f5_a: "You pay no agency commission. You only pay for access to the platform; whatever you agree with the owner is between you.",
+    cta_t: "Your next home, straight from its owner",
+    cta_wa: "Chat on WhatsApp",
+    wa_float: "Questions? Message us",
+    activar_wa: "Activate my access on WhatsApp",
+    wa_msg: "Hi, I'm coming from the SERVIA Home page and I'd like information to activate my access.",
+    wa_msg_reg: "Hi, I'm {n} ({e}). I just signed up on SERVIA Home and want to activate my access.",
     soporte: "Contact support", hasta: d => `Access until ${d}`,
     venc_t: "Your access has expired",
     venc_p: "Please check that your monthly payment is up to date. If you think this is a mistake, contact our support team.",
@@ -113,6 +230,10 @@ const TYPES = [["", "t_todos"], ["habitacion", "t_habitacion"], ["estudio", "t_e
 const BADGE = {"home-quarto": "b_habitacion", "home-estudio": "b_estudio"};
 let F = {ciudad: "", tipo: "", precio_max: "", orden: "", q: "", page: 1};
 let CITIES = [], LAST = null, ME = null;
+const WA = "34622818963";
+const waLink = msg => `https://wa.me/${WA}?text=${encodeURIComponent(msg)}`;
+// Opiniões de clientes: só textos reais, autorizados pelo cliente. Formato: {nombre, pais, bandera, ciudad, texto}
+const OPINIONES = [];
 
 function toast(m) { const e = $("#toast"); e.textContent = m; e.classList.remove("hidden"); clearTimeout(e._h); e._h = setTimeout(() => e.classList.add("hidden"), 3200); }
 async function api(path, opt = {}) {
@@ -131,19 +252,34 @@ function applyLang() {
   if (CITIES.length) renderFilters();
   if (LAST) renderList(LAST);
   if (ME && ME.status !== "aprobado") renderState();
+  waTexts();
 }
 $$(".flag").forEach(b => b.onclick = () => { LANG = b.dataset.lang; try { localStorage.setItem("sh_lang", LANG); } catch {} applyLang(); });
 
 /* ---------------- telas ---------------- */
 function show(v) {
   ["vAuth", "vPending", "vApp"].forEach(id => $("#" + id).classList.toggle("hidden", id !== v));
+  $("#vLanding").classList.toggle("hidden", v !== "vAuth");
   $("#meBox").classList.toggle("hidden", v === "vAuth");
+  if (v === "vAuth") renderLanding();
+}
+async function renderLanding() {
+  if (!CITIES.length) CITIES = (await api("/ciudades")).d || [];
+  $("#cityChips").innerHTML = CITIES.map(c => `<span class="${c.principal ? "main" : ""}">${esc(c.label)}</span>`).join("");
+  $("#opiniones").classList.toggle("hidden", !OPINIONES.length);
+  $("#quotes").innerHTML = OPINIONES.map(o => `<div class="quote"><div class="stars">★★★★★</div><p>“${esc(o.texto)}”</p>
+    <div class="who">${esc(o.nombre)}</div><div class="where">${esc(o.bandera || "")} ${esc([o.ciudad, o.pais].filter(Boolean).join(" · "))}</div></div>`).join("");
+}
+function waTexts() {
+  $("#waFloat").href = ME ? waLink(t("wa_msg_reg").replace("{n}", ME.name).replace("{e}", ME.email)) : waLink(t("wa_msg"));
+  $("#ctaWa").href = waLink(t("wa_msg"));
 }
 async function boot() {
   applyLang();
   const r = await api("/me");
   if (!r.ok) return show("vAuth");
   ME = r.d;
+  waTexts();
   $("#meName").textContent = ME.name.split(" ")[0];
   $("#meUntil").textContent = ME.status === "aprobado" && ME.expires_at ? t("hasta", new Date(ME.expires_at).toLocaleDateString(LANG === "en" ? "en-GB" : LANG === "pt" ? "pt-BR" : "es-ES", {timeZone: "Europe/Madrid"})) : "";
   if (ME.status !== "aprobado") { renderState(); return show("vPending"); }
@@ -158,9 +294,10 @@ function renderState() {
   const st = ME.status;
   const [ic, tt, pp] = st === "vencido" ? ["🔒", "venc_t", "venc_p"] : st === "rechazado" ? ["✋", "rech_t", "rech_p"] : ["⏳", "pend_t", "pend_p"];
   $("#pendIc").textContent = ic; $("#pendT").textContent = t(tt); $("#pendP").textContent = t(pp);
-  const msg = encodeURIComponent(`Hola, soy ${ME.name} (${ME.email}). Escribo desde la plataforma SERVIA Home.`);
-  $("#pendWa").href = `https://wa.me/${ME.support || "34622818963"}?text=${msg}`;
-  $("#pendWa").classList.toggle("hidden", st === "pendiente");
+  // pendente: o botão leva ao WhatsApp para pagar e ativar; vencido/rejeitado: suporte
+  $("#pendWa").textContent = t(st === "pendiente" ? "activar_wa" : "soporte");
+  $("#pendWa").href = st === "pendiente" ? waLink(t("wa_msg_reg").replace("{n}", ME.name).replace("{e}", ME.email))
+    : waLink(`Hola, soy ${ME.name} (${ME.email}). Escribo desde la plataforma SERVIA Home.`);
 }
 
 /* ---------------- entrar / criar conta ---------------- */
@@ -204,7 +341,8 @@ $("#fReg").onsubmit = async e => {
   boot();
 };
 $("#pendCheck").onclick = async () => { await boot(); if (ME && ME.status !== "aprobado") toast(t("aun_pendiente")); };
-$("#logout").onclick = async () => { await api("/logout", {method: "POST"}); ME = null; LAST = null; show("vAuth"); };
+$("#logout").onclick = async () => { await api("/logout", {method: "POST"}); ME = null; LAST = null; waTexts(); show("vAuth"); };
+$("#ctaReg").onclick = e => { e.preventDefault(); scrollTo({top: 0, behavior: "smooth"}); $('.tab[data-tab="reg"]').click(); };
 
 /* ---------------- filtros ---------------- */
 function renderFilters() {
