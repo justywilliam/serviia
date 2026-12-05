@@ -80,6 +80,9 @@ function groupUrl(u) {
   catch { return u; }
 }
 
+// o Chrome (Economia de memória) "descarta" abas de fundo e troca o número delas: a leitura se perdia no meio
+function noDiscard(id) { try { chrome.tabs.update(id, {autoDiscardable: false}).catch(() => {}); } catch {} }
+
 async function trackTab(id, add) {
   const {workTabs = []} = await chrome.storage.local.get("workTabs");
   await save({workTabs: add ? [...workTabs, id] : workTabs.filter(x => x !== id)});
@@ -98,6 +101,7 @@ function watchStop(tabId) {
 
 async function collectGroup(g, conf) {
   const tab = await chrome.tabs.create({url: g.open_url || groupUrl(g.url), active: false});
+  noDiscard(tab.id);
   await trackTab(tab.id, true);
   try {
     await waitLoad(tab.id);
@@ -129,6 +133,7 @@ async function knownUrls(url, t) {
 async function collectPage(url, conf, t = {}) {
   const known = await knownUrls(url, t);
   const tab = await chrome.tabs.create({url, active: false});
+  noDiscard(tab.id);
   await trackTab(tab.id, true);
   let keep = false;
   try {
@@ -150,6 +155,7 @@ async function collectPage(url, conf, t = {}) {
 async function collectWhatsApp(t, conf) {
   // WhatsApp Web: abre cada grupo pelo nome e lê as mensagens recentes (precisa estar logado em web.whatsapp.com)
   const tab = await chrome.tabs.create({url: "https://web.whatsapp.com/", active: false});
+  noDiscard(tab.id);
   await trackTab(tab.id, true);
   try {
     await waitLoad(tab.id); await sleep(rnd(12000, 16000));

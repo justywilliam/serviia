@@ -809,7 +809,7 @@ REVIEW_SITES = {"idealista.com": "https://www.idealista.com/", "milanuncios.com"
                 "wallapop.com": "https://es.wallapop.com/"}
 
 
-def review_tasks(batch=20):
+def review_tasks(batch=8):
     """SERVIA Home: reabre uma vez os anúncios já salvos dos portais para pegar 2 fotos e ver se ainda estão no ar.
     A lista vai dentro de 'city' (a extensão instalada já repassa esse campo para o leitor)."""
     rows = db.query("SELECT id, url, platform FROM opportunities WHERE COALESCE(module,'servicos')='home' AND reviewed_at IS NULL "
