@@ -400,8 +400,8 @@ HOME_SETTINGS = dict(DEFAULT_SETTINGS, **{
     "home_plans": [{"meses": 1, "precio": 20}, {"meses": 2, "precio": 25}, {"meses": 3, "precio": 27, "destacado": True}],
     "home_promo_label": "Promoción de diciembre",
     "home_payments": ["Bizum", "Wise", "Revolut"],
-    # depoimentos: ficam desligados para o público até os clientes autorizarem (ver com ?preview=1)
-    "home_show_testimonials": False,
+    # depoimentos na página inicial (dá para desligar em Configurações)
+    "home_show_testimonials": True,
     "home_testimonials": [{"nombre": "Camila Rodrigues", "pais": "Brasil", "codigo": "br", "texto": "Encontré un piso directamente con el propietario y me ahorré las comisiones de la inmobiliaria. ¡La experiencia fue mucho más sencilla de lo que esperaba!"}, {"nombre": "Rafael Martins", "pais": "Brasil", "codigo": "br", "texto": "Me gustó mucho la facilidad para encontrar anuncios y contactar directamente con los propietarios. Una alternativa que realmente facilita la búsqueda."}, {"nombre": "Laura Martínez", "pais": "España", "codigo": "es", "texto": "Llevaba semanas buscando alquiler y con SERVIA HOME encontré una opción interesante sin tener que pagar comisiones inmobiliarias. ¡Muy recomendable!"}, {"nombre": "Yacine Benali", "pais": "Argelia", "codigo": "dz", "texto": "Una forma práctica de encontrar alojamiento y contactar directamente con propietarios. Me ahorró tiempo y muchas complicaciones."}, {"nombre": "Amine El Amrani", "pais": "Marruecos", "codigo": "ma", "texto": "Encontré varias opciones de alquiler sin complicarme con intermediarios. Me parece una iniciativa excelente para quienes buscan ahorrar."}],              # avisos de "já alugado" de clientes diferentes para o anúncio sair sozinho              # aprovação padrão do cliente: 2 meses (~60 dias)
 })
 
