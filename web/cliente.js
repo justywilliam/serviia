@@ -530,14 +530,26 @@ $("#fRef").oninput = e => { clearTimeout(deb); deb = setTimeout(() => { F.ref = 
 $("#fQ").oninput = e => { clearTimeout(deb); deb = setTimeout(() => { F.q = e.target.value.trim(); F.page = 1; load(); }, 450); };
 
 /* ---------------- anúncios ---------------- */
-async function load() {
+let LOADING = false;
+async function load(append = false) {
+  if (!append) F.page = F.page || 1;
   const q = new URLSearchParams(Object.entries(F).filter(([, v]) => v !== "" && v != null));
+  LOADING = true;
   const r = await api("/anuncios?" + q);
+  LOADING = false;
   if (r.status === 401) return show("vAuth");
   if (r.status === 403) return boot();
+  if (append && LAST) { LAST = {...r.d, items: LAST.items.concat(r.d.items)}; appendList(r.d.items); return; }
   LAST = r.d;
   renderList(r.d);
 }
+// cidade escolhida: uma lista só, que vai carregando sozinha ao descer a tela
+const SENT = new IntersectionObserver(es => {
+  if (!es.some(e => e.isIntersecting) || LOADING || !LAST || !F.ciudad) return;
+  if (LAST.items.length >= LAST.total) return;
+  F.page = (F.page || 1) + 1; load(true);
+}, {rootMargin: "800px"});
+function appendList(items) { $("#grid").insertAdjacentHTML("beforeend", items.map(card).join("")); }
 function ago(iso) {
   if (!iso) return t("sin_fecha");
   const m = Math.round((Date.now() - new Date(iso)) / 60000);
@@ -563,6 +575,8 @@ function card(o) {
   const name = o.author_name || t("propietario");
   const long = (o.text || "").length > 300;
   return `<article class="ad">
+    <div class="ad-media">${photos(o)}</div>
+    <div class="ad-body">
     <div class="ad-top">
       <div>
         <span class="badge">${esc(badge(o))}</span>${o.rental_term === "temporada" ? `<span class="badge temp">${esc(t("temporada"))}</span>` : ""}
@@ -570,7 +584,6 @@ function card(o) {
       </div>
       <div class="price">${o.price ? `<div class="v">${o.price.toLocaleString("es-ES")} €</div><div class="u">${esc(t("mes"))}</div>` : `<div class="none">${esc(t("sin_precio"))}</div>`}</div>
     </div>
-    ${photos(o)}
     <div class="txt ${long ? "long" : ""}" lang="es">${esc(o.text)}</div>
     ${long ? `<button class="link more" data-more>${esc(t("ver_mas"))}</button>` : ""}
     ${o.third_party ? `<div class="contact">
@@ -587,6 +600,7 @@ function card(o) {
     </div>
     <div class="wa-hint">ℹ️ ${esc(t("wa_hint"))}</div>`}
     <button class="rented" data-rented="${o.id}">${esc(t("alq_link"))}</button>
+    </div>
   </article>`;
 }
 function renderTabs() {
@@ -601,6 +615,7 @@ function renderList(d) {
   $("#resCount").textContent = t("anuncios", d.total);
   $("#grid").innerHTML = d.items.map(card).join("") || `<div class="empty">🏠<br><br>${esc(t(F.ref ? "ref_none" : "vacio"))}</div>`;
   const pages = Math.max(1, Math.ceil(d.total / d.size));
+  if (F.ciudad) { $("#pager").innerHTML = `<div id="sentinel" style="height:1px"></div>`; SENT.disconnect(); SENT.observe($("#sentinel")); return; }
   $("#pager").innerHTML = pages > 1 ? `<button class="btn" id="pp" ${F.page <= 1 ? "disabled" : ""}>${esc(t("anterior"))}</button>
     <span class="muted">${esc(t("pagina", F.page, pages))}</span><button class="btn" id="pn" ${F.page >= pages ? "disabled" : ""}>${esc(t("siguiente"))}</button>` : "";
   if ($("#pp")) { $("#pp").onclick = () => { F.page--; load(); scrollTo(0, 0); }; $("#pn").onclick = () => { F.page++; load(); scrollTo(0, 0); }; }

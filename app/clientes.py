@@ -323,7 +323,7 @@ async def listings(request):
         where.append("LOWER(text) LIKE ?")
         args.append(f"%{p['q'].lower()[:60]}%")
     w = " AND ".join(where)
-    size = 24
+    size = 30
     page = max(1, int(p.get("page") or 1))
     order = {"precio_asc": "price IS NULL, price ASC", "precio_desc": "price IS NULL, price DESC"}.get(
         p.get("orden"), "COALESCE(published_at, discovered_at) DESC")
