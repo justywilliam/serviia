@@ -851,7 +851,10 @@ async def ext_task_done(request):
     pend = db.get_setting("ext_pending") or []
     left = [t for t in pend if t.get("key") != b.get("key")]
     db.set_setting("ext_pending", left)
-    if config.IS_HOME and not left and db.get_setting("round_once") and db.get_setting("engine_state") == "rodando":
+    # só encerra a rodada se a lista desta rodada já foi montada e esvaziou (uma tarefa antiga que termina
+    # logo depois de "Fazer uma rodada agora" não pode encerrar a rodada nova)
+    if (config.IS_HOME and pend and not left and db.get_setting("round_once") and db.get_setting("round_built")
+            and db.get_setting("engine_state") == "rodando"):
         ENGINE.finish_round()
     return J({"left": len(left)})
 
