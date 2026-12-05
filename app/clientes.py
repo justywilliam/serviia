@@ -16,7 +16,8 @@ from .dates import start_of_day_utc
 
 COOKIE = "sh_cliente"
 SESSION_DAYS = 30
-STATUS = ("pendiente", "aprobado", "bloqueado")
+STATUS = ("pendiente", "aprobado", "rechazado", "bloqueado")
+SUPPORT_WHATSAPP = "34622818963"
 
 SCHEMA = [
     """CREATE TABLE IF NOT EXISTS clients (
@@ -32,6 +33,31 @@ def init_schema():
         cur = con.cursor()
         for stmt in SCHEMA:
             cur.execute(stmt.format(PK=db.PK))
+    for m in ("ALTER TABLE clients ADD COLUMN expires_at TEXT", "ALTER TABLE clients ADD COLUMN plan_months INTEGER"):
+        try:
+            with db.connect() as con:
+                con.cursor().execute(m)
+        except Exception:
+            pass
+
+
+# ---------------------------------------------------------------- mensalidade (acesso por meses)
+def add_months(start, months):
+    """5/dez + 1 mês = 5/jan; 31/jan + 1 mês = 28/fev. O acesso vale até o fim desse dia (horário da Espanha)."""
+    import calendar
+    from .dates import TZ
+    d = start.astimezone(TZ)
+    y, m = divmod(d.month - 1 + months, 12)
+    y, m = d.year + y, m + 1
+    day = min(d.day, calendar.monthrange(y, m)[1])
+    return d.replace(year=y, month=m, day=day, hour=23, minute=59, second=59, microsecond=0)
+
+
+def effective_status(c):
+    """aprobado com a data passada = vencido (não vê mais os anúncios)."""
+    if c and c.get("status") == "aprobado" and c.get("expires_at") and c["expires_at"] < datetime.now(timezone.utc).isoformat():
+        return "vencido"
+    return c.get("status") if c else None
 
 
 def J(data, status=200):
@@ -97,7 +123,11 @@ def client_from_request(request):
     s = db.one("SELECT * FROM client_sessions WHERE token_hash=?", (_h(tok),))
     if not s or s["expires_at"] < datetime.now(timezone.utc).isoformat():
         return None
-    return db.one("SELECT id, name, phone, email, status, created_at FROM clients WHERE id=?", (s["client_id"],))
+    c = db.one("SELECT id, name, phone, email, status, created_at, expires_at, plan_months FROM clients WHERE id=?", (s["client_id"],))
+    if c:
+        c["status"] = effective_status(c)
+        c["support"] = SUPPORT_WHATSAPP
+    return c
 
 
 def need_client(fn):
@@ -165,10 +195,10 @@ async def login(request):
     if not c or not auth.check_password(b.get("password") or "", c["password_hash"]):
         _fail(ip)
         return J({"error": "credenciales"}, 401)
-    if c["status"] == "bloqueado":
-        return J({"error": "bloqueado"}, 403)
+    if c["status"] in ("bloqueado", "rechazado"):
+        return J({"error": c["status"]}, 403)
     db.update("clients", c["id"], {"last_login": db.now_iso()})
-    return _with_cookie({"ok": True, "status": c["status"]}, _new_session(c["id"]))
+    return _with_cookie({"ok": True, "status": effective_status(c)}, _new_session(c["id"]))
 
 
 async def logout(request):
@@ -248,8 +278,11 @@ def _admin(request):
 async def admin_list(request):
     if not _admin(request):
         return J({"error": "sem permissão"}, 403)
-    return J(db.query("SELECT id, name, phone, email, status, notes, created_at, approved_at, last_login FROM clients "
-                      "ORDER BY CASE status WHEN 'pendiente' THEN 0 WHEN 'aprobado' THEN 1 ELSE 2 END, id DESC"))
+    rows = db.query("SELECT id, name, phone, email, status, notes, created_at, approved_at, last_login, expires_at, plan_months "
+                    "FROM clients ORDER BY CASE status WHEN 'pendiente' THEN 0 WHEN 'aprobado' THEN 1 ELSE 2 END, id DESC")
+    for r in rows:
+        r["status"] = effective_status(r)
+    return J({"items": rows, "default_months": int(db.get_setting("client_default_months", 2) or 2)})
 
 
 async def admin_item(request):
@@ -269,9 +302,19 @@ async def admin_item(request):
     upd = {}
     if b.get("status") in STATUS:
         upd["status"] = b["status"]
-        if b["status"] == "aprobado" and c["status"] != "aprobado":
-            upd["approved_at"] = db.now_iso()
-        if b["status"] == "bloqueado":
+        if b["status"] == "aprobado":
+            # aprovar por N meses (1 a 12). Renovar: soma a partir do vencimento atual, se ainda não venceu
+            months = max(1, min(12, int(b.get("months") or db.get_setting("client_default_months", 2) or 2)))
+            now = datetime.now(timezone.utc)
+            base = now
+            if b.get("renew") and c.get("expires_at") and c["status"] == "aprobado":
+                cur = datetime.fromisoformat(c["expires_at"])
+                base = cur if cur > now else now
+            upd["expires_at"] = add_months(base, months).isoformat()
+            upd["plan_months"] = months
+            if c["status"] != "aprobado" or not c.get("approved_at"):
+                upd["approved_at"] = db.now_iso()
+        if b["status"] in ("bloqueado", "rechazado"):
             db.execute("DELETE FROM client_sessions WHERE client_id=?", (cid,))
     if "notes" in b:
         upd["notes"] = (b.get("notes") or "")[:500]

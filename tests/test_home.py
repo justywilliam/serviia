@@ -118,3 +118,19 @@ def test_home_schedule_starts_once(home_mode, monkeypatch):
 def test_client_password_rules():
     assert clientes.password_problems("abc") == ["min8", "mayus", "numero", "simbolo"]
     assert clientes.password_problems("Casa2026!") == []
+
+
+def test_client_months_and_expiry():
+    from datetime import datetime, timedelta, timezone
+    from app.dates import TZ
+    d = clientes.add_months(datetime(2026, 12, 5, 10, 0, tzinfo=TZ), 1)
+    assert (d.year, d.month, d.day) == (2027, 1, 5)
+    d = clientes.add_months(datetime(2027, 1, 31, 10, 0, tzinfo=TZ), 1)
+    assert (d.month, d.day) == (2, 28)
+    d = clientes.add_months(datetime(2026, 12, 5, 10, 0, tzinfo=TZ), 12)
+    assert (d.year, d.month, d.day) == (2027, 12, 5)
+    past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    fut = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    assert clientes.effective_status({"status": "aprobado", "expires_at": past}) == "vencido"
+    assert clientes.effective_status({"status": "aprobado", "expires_at": fut}) == "aprobado"
+    assert clientes.effective_status({"status": "pendiente", "expires_at": None}) == "pendiente"

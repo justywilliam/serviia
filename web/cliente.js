@@ -32,6 +32,11 @@ const T = {
     e_nombre: "Escribe tu nombre y apellidos.", e_email: "Correo no válido.", e_tel: "Teléfono no válido.",
     e_pass: "La contraseña no cumple los requisitos.", e_pass2: "Las contraseñas no coinciden.", e_gen: "Algo ha fallado. Inténtalo de nuevo.",
     aun_pendiente: "Tu cuenta sigue en revisión.",
+    soporte: "Hablar con soporte", hasta: d => `Acceso hasta ${d}`,
+    venc_t: "Tu acceso ha caducado",
+    venc_p: "Comprueba que tu mensualidad está al día. Si crees que es un error, contacta con nuestro soporte y lo resolvemos.",
+    rech_t: "No hemos podido activar tu cuenta", rech_p: "Si crees que es un error, contacta con nuestro soporte.",
+    e_rechazado: "Tu registro no fue aprobado. Contacta con soporte.",
   },
   pt: {
     salir: "Sair", lema: "Aluguéis sem a burocracia das imobiliárias",
@@ -60,6 +65,11 @@ const T = {
     e_nombre: "Escreva seu nome e sobrenome.", e_email: "E-mail inválido.", e_tel: "Telefone inválido.",
     e_pass: "A senha não cumpre os requisitos.", e_pass2: "As senhas não são iguais.", e_gen: "Algo deu errado. Tente de novo.",
     aun_pendiente: "Sua conta ainda está em análise.",
+    soporte: "Falar com o suporte", hasta: d => `Acesso até ${d}`,
+    venc_t: "Seu acesso expirou",
+    venc_p: "Confira se a sua mensalidade está em dia. Se isso for um engano, fale com o nosso suporte que resolvemos.",
+    rech_t: "Não conseguimos ativar sua conta", rech_p: "Se isso for um engano, fale com o nosso suporte.",
+    e_rechazado: "Seu cadastro não foi aprovado. Fale com o suporte.",
   },
   en: {
     salir: "Log out", lema: "Rentals without the real-estate agency hassle",
@@ -88,6 +98,11 @@ const T = {
     e_nombre: "Enter your first and last name.", e_email: "Invalid email.", e_tel: "Invalid phone number.",
     e_pass: "The password doesn't meet the requirements.", e_pass2: "Passwords don't match.", e_gen: "Something went wrong. Please try again.",
     aun_pendiente: "Your account is still under review.",
+    soporte: "Contact support", hasta: d => `Access until ${d}`,
+    venc_t: "Your access has expired",
+    venc_p: "Please check that your monthly payment is up to date. If you think this is a mistake, contact our support team.",
+    rech_t: "We couldn't activate your account", rech_p: "If you think this is a mistake, contact our support team.",
+    e_rechazado: "Your sign-up was not approved. Please contact support.",
   },
 };
 let LANG = (() => { try { return localStorage.getItem("sh_lang") || "es"; } catch { return "es"; } })();
@@ -115,6 +130,7 @@ function applyLang() {
   $$(".flag").forEach(b => b.classList.toggle("on", b.dataset.lang === LANG));
   if (CITIES.length) renderFilters();
   if (LAST) renderList(LAST);
+  if (ME && ME.status !== "aprobado") renderState();
 }
 $$(".flag").forEach(b => b.onclick = () => { LANG = b.dataset.lang; try { localStorage.setItem("sh_lang", LANG); } catch {} applyLang(); });
 
@@ -129,11 +145,22 @@ async function boot() {
   if (!r.ok) return show("vAuth");
   ME = r.d;
   $("#meName").textContent = ME.name.split(" ")[0];
-  if (ME.status !== "aprobado") return show("vPending");
+  $("#meUntil").textContent = ME.status === "aprobado" && ME.expires_at ? t("hasta", new Date(ME.expires_at).toLocaleDateString(LANG === "en" ? "en-GB" : LANG === "pt" ? "pt-BR" : "es-ES", {timeZone: "Europe/Madrid"})) : "";
+  if (ME.status !== "aprobado") { renderState(); return show("vPending"); }
   show("vApp");
   if (!CITIES.length) CITIES = (await api("/ciudades")).d || [];
   renderFilters();
   load();
+}
+
+function renderState() {
+  if (!ME) return;
+  const st = ME.status;
+  const [ic, tt, pp] = st === "vencido" ? ["🔒", "venc_t", "venc_p"] : st === "rechazado" ? ["✋", "rech_t", "rech_p"] : ["⏳", "pend_t", "pend_p"];
+  $("#pendIc").textContent = ic; $("#pendT").textContent = t(tt); $("#pendP").textContent = t(pp);
+  const msg = encodeURIComponent(`Hola, soy ${ME.name} (${ME.email}). Escribo desde la plataforma SERVIA Home.`);
+  $("#pendWa").href = `https://wa.me/${ME.support || "34622818963"}?text=${msg}`;
+  $("#pendWa").classList.toggle("hidden", st === "pendiente");
 }
 
 /* ---------------- entrar / criar conta ---------------- */
@@ -142,7 +169,7 @@ $$(".tab").forEach(b => b.onclick = () => {
   $("#fLogin").classList.toggle("hidden", b.dataset.tab !== "login");
   $("#fReg").classList.toggle("hidden", b.dataset.tab !== "reg");
 });
-const ERR = {credenciales: "e_credenciales", bloqueado: "e_bloqueado", email_existe: "e_email_existe", demasiados_intentos: "e_demasiados"};
+const ERR = {credenciales: "e_credenciales", bloqueado: "e_bloqueado", rechazado: "e_rechazado", email_existe: "e_email_existe", demasiados_intentos: "e_demasiados"};
 $("#fLogin").onsubmit = async e => {
   e.preventDefault();
   const f = new FormData(e.target);

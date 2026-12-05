@@ -394,6 +394,7 @@ HOME_SETTINGS = dict(DEFAULT_SETTINGS, **{
     "extension_groups_per_cycle": 1000,
     "extension_deep_visits": 1,
     "home_accept_unknown_dates": True,
+    "client_default_months": 2,              # aprovação padrão do cliente: 2 meses (~60 dias)
 })
 
 HOME_EXTRA_SOURCES = [

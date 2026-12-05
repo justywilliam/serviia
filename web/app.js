@@ -78,7 +78,7 @@ async function refreshBadge() {
     const st = {rodando: "🟢 Robô rodando", pausado: "🟡 Robô pausado", parado: "⚪ Robô parado"}[s.state] || s.state;
     $("#engineBadge").innerHTML = `${st}<br><span class="muted">${s.phase === "carga_inicial" ? "Carga inicial (3 dias)" : "Modo contínuo"}</span>`;
     if (IS_HOME()) {
-      const cl = await api("/clients"); $("#pendBadge").textContent = cl.filter(c => c.status === "pendiente").length || "";
+      const cl = (await api("/clients")).items; $("#pendBadge").textContent = cl.filter(c => c.status === "pendiente").length || "";
       $("#engineBadge").innerHTML = `${st}<br><span class="muted">${s.next_slot ? "Próxima rodada: " + fmt(s.next_slot) : ""}</span>`;
     } else { const o = await api("/opportunities?unseen=1&size=1"); $("#unseenBadge").textContent = o.total || ""; }
   } catch {}
@@ -480,7 +480,7 @@ const HOME_LABELS = {
   home_schedule: "Horários das rodadas (Espanha), ex.: [\"09:00\",\"15:00\",\"20:00\"]", schedule_enabled: "Rodadas automáticas nos horários ligadas",
   home_days: "1ª rodada: buscar anúncios dos últimos (dias)", home_known_stop: "Parar a lista depois de N anúncios já conhecidos seguidos",
   home_max_details: "Máximo de anúncios abertos por página (clique no telefone)", home_page_scroll_rounds: "Rolagens por página de portal",
-  home_require_phone: "Só aceitar anúncio com telefone", home_only_private: "Só particulares (sem imobiliárias)",
+  home_require_phone: "Só aceitar anúncio com telefone", client_default_months: "Aprovação de cliente: meses de acesso (padrão)", home_only_private: "Só particulares (sem imobiliárias)",
   extension_delay_seconds: "Pausa entre ações [mín, máx] (s)", dedup_similarity: "Similaridade para duplicata (0-1)",
   dedup_window_days: "Janela de deduplicação (dias)", retention_days: "Retenção de dados (dias)", extension_max_rounds_deep: "Facebook: limite de rolagens (1ª leitura)",
   extension_max_rounds_today: "Facebook: limite de rolagens (leituras seguintes)",
@@ -533,25 +533,50 @@ VIEWS.settings = async () => {
 };
 
 /* ------------------------------------------------------------ SERVIA Home: clientes */
-const CLI_ST = {pendiente: ["Aguardando aprovação", "warn"], aprobado: ["Aprovado", "ok"], bloqueado: ["Bloqueado", "bad"]};
+const CLI_ST = {pendiente: ["Aguardando aprovação", "warn"], aprobado: ["Ativo", "ok"], vencido: ["Vencido", "bad"],
+  rechazado: ["Rejeitado", "bad"], bloqueado: ["Bloqueado", "bad"]};
+const fmtDay = iso => iso ? new Date(iso).toLocaleDateString("pt-BR", {timeZone: "Europe/Madrid"}) : "—";
+function daysLeft(iso) { if (!iso) return ""; const d = Math.ceil((new Date(iso) - Date.now()) / 86400000); return d >= 0 ? `faltam ${d} dia${d === 1 ? "" : "s"}` : `venceu há ${-d} dia${d === -1 ? "" : "s"}`; }
+function approveModal(c, renew, def) {
+  const opts = Array.from({length: 12}, (_, i) => i + 1).map(n => `<option value="${n}" ${n === def ? "selected" : ""}>${n} ${n === 1 ? "mês" : "meses"}</option>`).join("");
+  modal(`<h2>${renew ? "Renovar" : "Aprovar"} — ${esc(c.name)}</h2>
+    <p class="muted">${renew && c.status === "aprobado" ? `O acesso vence em <b>${fmtDay(c.expires_at)}</b>. Os meses escolhidos são somados a partir dessa data.` : "O acesso começa hoje e termina no mesmo dia do mês, depois dos meses escolhidos (ex.: 05/12 + 1 mês = 05/01)."}</p>
+    <label>Liberar acesso por<select id="apMonths" style="margin-top:6px">${opts}</select></label>
+    <p class="muted" id="apUntil" style="margin-top:10px"></p>
+    <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn primary" id="apOk">${renew ? "Renovar" : "Aprovar"}</button></div>`);
+  const prev = () => {
+    const n = +$("#apMonths").value; const base = renew && c.status === "aprobado" && c.expires_at && new Date(c.expires_at) > new Date() ? new Date(c.expires_at) : new Date();
+    const d = new Date(base); const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+    $("#apUntil").innerHTML = `Acesso até <b>${d.toLocaleDateString("pt-BR")}</b>`;
+  };
+  $("#apMonths").onchange = prev; prev();
+  $("#apOk").onclick = async () => { await api(`/clients/${c.id}`, {method: "PATCH", body: {status: "aprobado", months: +$("#apMonths").value, renew}});
+    closeModal(); toast(renew ? "Acesso renovado" : "Cliente aprovado"); VIEWS.clientes(); refreshBadge(); };
+}
 VIEWS.clientes = async () => {
-  const rows = await api("/clients");
+  const data = await api("/clients"); const rows = data.items; const def = data.default_months || 2;
   const pend = rows.filter(r => r.status === "pendiente").length;
-  view.innerHTML = `<div class="head"><div><h1>Clientes</h1><p class="muted">Quem se cadastrou no painel do cliente. Depois que o cliente pagar, clique em <b>Aprovar</b>: ele passa a ver os anúncios.
-    ${pend ? `<b>${pend} aguardando aprovação.</b>` : ""}</p></div><a class="btn" href="/" target="_blank">Abrir o painel do cliente ↗</a></div>
-  ${table([["Nome", r => `<b>${esc(r.name)}</b>`], ["Telefone", r => `<a href="tel:${esc(r.phone)}">${esc(r.phone)}</a>`], ["E-mail", r => `<a href="mailto:${esc(r.email)}">${esc(r.email)}</a>`],
-    ["Cadastro", r => fmt(r.created_at)], ["Situação", r => tag(...(CLI_ST[r.status] || [r.status, ""]))], ["Aprovado em", r => fmt(r.approved_at)],
+  view.innerHTML = `<div class="head"><div><h1>Clientes</h1><p class="muted">Quem se cadastrou no painel do cliente. Depois que o cliente pagar, clique em <b>Aprovar</b> e escolha por quantos meses.
+    Quando vence, o cliente perde o acesso e vê a mensagem para conferir a mensalidade. ${pend ? `<b>${pend} aguardando aprovação.</b>` : ""}</p></div><a class="btn" href="/" target="_blank">Abrir o painel do cliente ↗</a></div>
+  ${table([["Nome", r => `<b>${esc(r.name)}</b>`], ["Telefone", r => `<a href="https://wa.me/${esc((r.phone || "").replace(/\D/g, ""))}" target="_blank">${esc(r.phone)}</a>`], ["E-mail", r => `<a href="mailto:${esc(r.email)}">${esc(r.email)}</a>`],
+    ["Cadastro", r => fmtDay(r.created_at)], ["Situação", r => tag(...(CLI_ST[r.status] || [r.status, ""]))],
+    ["Plano", r => r.plan_months ? `${r.plan_months} ${r.plan_months === 1 ? "mês" : "meses"}` : "—"],
+    ["Vence em", r => r.expires_at ? `${fmtDay(r.expires_at)}<br><span class="muted">${daysLeft(r.expires_at)}</span>` : "—"],
     ["Observação", r => `<span class="muted">${esc(r.notes || "")}</span>`],
-    ["", r => `${r.status !== "aprobado" ? `<button class="btn sm primary" data-ap="${r.id}">Aprovar</button>` : ""}
-      ${r.status !== "bloqueado" ? `<button class="btn sm" data-bl="${r.id}">Bloquear</button>` : ""}
+    ["", r => `${["pendiente", "rechazado", "bloqueado"].includes(r.status) ? `<button class="btn sm primary" data-ap="${r.id}">Aprovar</button>` : ""}
+      ${["aprobado", "vencido"].includes(r.status) ? `<button class="btn sm primary" data-rn="${r.id}">Renovar</button>` : ""}
+      ${r.status === "pendiente" ? `<button class="btn sm" data-rj="${r.id}">Rejeitar</button>` : ""}
+      ${["aprobado", "vencido"].includes(r.status) ? `<button class="btn sm" data-bl="${r.id}">Bloquear</button>` : ""}
       <button class="btn sm" data-nt="${r.id}">Observação</button> <button class="btn sm danger" data-dl="${r.id}">Excluir</button>`]], rows,
     "Nenhum cliente se cadastrou ainda. O cadastro é feito no painel do cliente (endereço principal deste servidor).")}`;
   view.onclick = async e => {
-    const d = e.target.dataset;
-    if (d.ap && confirm("Aprovar este cliente? Ele passa a ver todos os anúncios.")) { await api(`/clients/${d.ap}`, {method: "PATCH", body: {status: "aprobado"}}); toast("Cliente aprovado"); }
-    else if (d.bl && confirm("Bloquear este cliente? Ele perde o acesso na hora.")) { await api(`/clients/${d.bl}`, {method: "PATCH", body: {status: "bloqueado"}}); toast("Cliente bloqueado"); }
-    else if (d.nt) { const r = rows.find(x => x.id == d.nt); const n = prompt("Observação (ex.: pagou 20€ por Bizum em 05/12)", r.notes || ""); if (n === null) return; await api(`/clients/${d.nt}`, {method: "PATCH", body: {notes: n}}); }
-    else if (d.dl && confirm("Excluir este cliente? Não dá para desfazer.")) { await api(`/clients/${d.dl}`, {method: "DELETE"}); }
+    const d = e.target.dataset; const find = id => rows.find(x => x.id == id);
+    if (d.ap) return approveModal(find(d.ap), false, def);
+    if (d.rn) return approveModal(find(d.rn), true, 1);
+    if (d.rj && confirm("Rejeitar este cadastro?")) await api(`/clients/${d.rj}`, {method: "PATCH", body: {status: "rechazado"}});
+    else if (d.bl && confirm("Bloquear este cliente? Ele perde o acesso na hora.")) await api(`/clients/${d.bl}`, {method: "PATCH", body: {status: "bloqueado"}});
+    else if (d.nt) { const n = prompt("Observação (ex.: pagou 20€ por Bizum em 05/12)", find(d.nt).notes || ""); if (n === null) return; await api(`/clients/${d.nt}`, {method: "PATCH", body: {notes: n}}); }
+    else if (d.dl && confirm("Excluir este cliente? Não dá para desfazer.")) await api(`/clients/${d.dl}`, {method: "DELETE"});
     else return;
     VIEWS.clientes(); refreshBadge();
   };
