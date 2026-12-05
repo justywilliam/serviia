@@ -129,6 +129,16 @@
     try { const p = new URL(u).pathname.split("/").filter(Boolean); return (p.pop() || u).replace(/\.(jpe?g|webp|png|avif|gif)$/i, "").replace(/[_-](\d{2,4}x\d{2,4}|small|medium|large|thumb|w\d+)$/i, ""); }
     catch { return u; }
   }
+  // idealista: a galeria inteira está no HTML da página (só 1-2 fotos ficam carregadas na tela)
+  function idealistaPhotos(doc) {
+    try {
+      const html = doc.documentElement.innerHTML;
+      const re = /img\d?\.idealista\.com\/blur\/(WEB_DETAIL[A-Za-z0-9_\-]*)\/0\/id\.pro\.es\.image\.master\/[0-9a-f]{2}\/[0-9a-f]{2}\/[0-9a-f]{2}\/(\d+)\.(?:jpe?g|webp)/g;
+      const by = new Map(); let m;
+      while ((m = re.exec(html))) { if (!by.has(m[2]) || m[1] === "WEB_DETAIL") by.set(m[2], "https://" + m[0]); }
+      return [...by.values()].slice(0, 20);
+    } catch { return []; }
+  }
   function photosIn(root) {
     const urls = []; const seenKeys = new Set();
     for (const img of root.querySelectorAll("img, source")) {
@@ -279,13 +289,15 @@
         for (const b of btns.slice(0, 3)) { try { b.click(); } catch {} await sleep(rnd(900, 1400)); if (phonesIn(doc).length) break; }
         let phones = phonesIn(doc);
         for (let i = 0; i < 3 && !phones.length && btns.length; i++) { await sleep(700); phones = phonesIn(doc); }
-        return {phones, text: detailText(doc), name: detailName(doc), seller: detailSeller(doc), images: photosIn(doc.querySelector("main") || doc.body), gone: isGone(doc)};
+        const ip = /idealista\./.test(location.hostname) ? idealistaPhotos(doc) : [];
+        return {phones, text: detailText(doc), name: detailName(doc), seller: detailSeller(doc), images: ip.length ? ip : photosIn(doc.querySelector("main") || doc.body), gone: isGone(doc)};
       } catch (e) { /* cai no modo sem clique */ } finally { f.remove(); }
     }
     try {   // o site não deixa abrir dentro da página: lê o HTML (pega número se já estiver visível)
       const html = await (await fetch(url, {credentials: "include"})).text();
       const doc = new DOMParser().parseFromString(html, "text/html");
-      return {phones: phonesIn(doc), text: detailText(doc), name: detailName(doc), seller: detailSeller(doc), images: photosIn(doc.body), gone: isGone(doc)};
+      const ip = /idealista\./.test(location.hostname) ? idealistaPhotos(doc) : [];
+      return {phones: phonesIn(doc), text: detailText(doc), name: detailName(doc), seller: detailSeller(doc), images: ip.length ? ip : photosIn(doc.body), gone: isGone(doc)};
     } catch { return null; }
   }
   const PROV_PAREN = /\(\s*(madrid|barcelona|valencia|malaga|sevilla|alicante|alacant|murcia|zaragoza|granada|baleares|illes balears|islas baleares|balears)\s*\)/g;
