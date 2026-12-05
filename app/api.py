@@ -714,8 +714,12 @@ def _ext_tasks(s, pages, groups, fb, advance=False):
                                 "id": g["id"], "name": g["name"], "url": g["url"], "open_url": url,
                                 "region": g["region"], "deep": deep, "cutoff_ms": int(cutoff.timestamp() * 1000),
                                 "max_rounds": int(s.get("extension_max_rounds_deep", 80) if deep else s.get("extension_max_rounds_today", 40))})
-    # modo "só aluguéis" (Home): primeiro TODOS os sites, lidos inteiros; depois os grupos do Facebook
-    if config.IS_HOME or list(s.get("run_modules") or []) == ["home"]:
+    if config.IS_HOME:
+        for t in page_tasks:
+            t["scroll_rounds"] = int(s.get("home_page_scroll_rounds", 10))
+        return _interleave_by_city(page_tasks, group_tasks)
+    # modo "só aluguéis" (teste antigo): primeiro TODOS os sites, lidos inteiros; depois os grupos do Facebook
+    if list(s.get("run_modules") or []) == ["home"]:
         for t in page_tasks:
             t["scroll_rounds"] = int(s.get("home_page_scroll_rounds", 10))
         return page_tasks + group_tasks
@@ -728,6 +732,54 @@ def _ext_tasks(s, pages, groups, fb, advance=False):
         if pi < len(page_tasks):
             tasks.append(page_tasks[pi]); pi += 1
     return tasks
+
+
+def _interleave_by_city(page_tasks, group_tasks):
+    """SERVIA Home: cidade por cidade, alternando site e Facebook (idealista quartos → grupo da cidade → idealista pisos →
+    outro grupo → Milanuncios → ...). O site "descansa" enquanto o robô lê o Facebook, e cada cidade fica completa
+    antes de passar para a próxima. Ordem: cada cidade principal seguida dos pueblos da mesma província."""
+    from .home import CITIES
+    order = []
+    for n, prov, main, *_ in CITIES:
+        if main:
+            order.append(n)
+            order += [m for m, p2, mn, *_ in CITIES if not mn and p2 == prov]
+    order += [n for n, *_ in CITIES if n not in order]
+    portals = {c: [] for c in order}
+    groups = {c: [] for c in order}
+    rest_p, rest_g = [], []
+    for t in page_tasks:
+        c = t.get("city") or ((t.get("cities") or [None])[0])
+        (portals[c] if c in portals else rest_p).append(t)
+    for g in group_tasks:
+        c = (g.get("region") or "").strip()
+        (groups[c] if c in groups else rest_g).append(g)
+    def mix_sites(ps):   # dentro da cidade, alterna os sites também (idealista, milanuncios, wallapop, idealista...)
+        from urllib.parse import urlparse
+        by = {}
+        for t in ps:
+            by.setdefault(urlparse(t["url"]).hostname, []).append(t)
+        lists, res = list(by.values()), []
+        while any(lists):
+            for l in lists:
+                if l:
+                    res.append(l.pop(0))
+        return res
+    out = []
+    for c in order:
+        ps, gs = mix_sites(portals[c]), groups[c]
+        for i in range(max(len(ps), len(gs))):
+            if i < len(ps):
+                out.append(ps[i])
+            if i < len(gs):
+                out.append(gs[i])
+    # o que não é de nenhuma das 22 cidades (ex.: grupos de Torrevieja) fica no fim, também intercalado
+    for i in range(max(len(rest_p), len(rest_g))):
+        if i < len(rest_p):
+            out.append(rest_p[i])
+        if i < len(rest_g):
+            out.append(rest_g[i])
+    return out
 
 
 def _build_tasks(s, advance):
@@ -814,8 +866,8 @@ async def ext_known(request):
     since = (start_of_day_utc(30)).isoformat()
     like = f"%{host}%"
     urls = [r["url"] for r in db.query("SELECT url FROM opportunity_sources WHERE url LIKE ? AND discovered_at>=?", (like, since))]
-    urls += [r["url"] for r in db.query("SELECT url FROM discards WHERE url LIKE ? AND at>=? AND reason NOT IN "
-                                         "('sem_telefone','sem_informacao')", (like, since))]
+    urls += [r["url"] for r in db.query("SELECT url FROM discards WHERE url LIKE ? AND at>=? AND reason<>'sem_informacao'",
+                                         (like, since))]
     return J({"urls": list(dict.fromkeys(u for u in urls if u))})
 
 

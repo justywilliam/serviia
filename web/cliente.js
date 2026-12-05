@@ -99,6 +99,7 @@ const T = {
     wa_plan_reg: "Hola, soy {n} ({e}). Quiero el plan de {m} de SERVIA Home ({p} €). ¿Cómo hago el pago?",
     elige: "Elige tu plan y confirma el pago por WhatsApp:",
     promo_dic: "Promoción de diciembre",
+    wa_hint: "Si no tiene WhatsApp, llama por teléfono.",
     soporte: "Hablar con soporte", hasta: d => `Acceso hasta ${d}`,
     venc_t: "Tu acceso ha caducado",
     venc_p: "Comprueba que tu mensualidad está al día. Si crees que es un error, contacta con nuestro soporte y lo resolvemos.",
@@ -199,6 +200,7 @@ const T = {
     wa_plan_reg: "Olá, sou {n} ({e}). Quero o plano de {m} do SERVIA Home ({p} €). Como faço o pagamento?",
     elige: "Escolha seu plano e confirme o pagamento pelo WhatsApp:",
     promo_dic: "Promoção de dezembro",
+    wa_hint: "Se não tiver WhatsApp, faça a ligação.",
     soporte: "Falar com o suporte", hasta: d => `Acesso até ${d}`,
     venc_t: "Seu acesso expirou",
     venc_p: "Confira se a sua mensalidade está em dia. Se isso for um engano, fale com o nosso suporte que resolvemos.",
@@ -299,6 +301,7 @@ const T = {
     wa_plan_reg: "Hi, I'm {n} ({e}). I want the {m} SERVIA Home plan ({p} €). How do I pay?",
     elige: "Choose your plan and confirm your payment on WhatsApp:",
     promo_dic: "December offer",
+    wa_hint: "No WhatsApp? Call the number instead.",
     soporte: "Contact support", hasta: d => `Access until ${d}`,
     venc_t: "Your access has expired",
     venc_p: "Please check that your monthly payment is up to date. If you think this is a mistake, contact our support team.",
@@ -547,6 +550,7 @@ function card(o) {
         <a class="cb call" href="tel:${esc(tel)}">📞 ${esc(prettyTel(o.phone))}</a>
         <a class="cb wa" target="_blank" rel="noopener" href="https://wa.me/${esc(tel.replace("+", ""))}">${esc(t("whatsapp"))}</a>
       </div>
+      <div class="wa-hint">ℹ️ ${esc(t("wa_hint"))}</div>
     </div>
     <button class="rented" data-rented="${o.id}">${esc(t("alq_link"))}</button>
   </article>`;

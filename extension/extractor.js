@@ -179,7 +179,7 @@
     if (doc.querySelector('.logo-branding, [class*="agency-logo" i]')) return "profesional";
     return null;
   }
-  function loadFrame(url, ms = 25000) {
+  function loadFrame(url, ms = 15000) {
     return new Promise(resolve => {
       const f = document.createElement("iframe");
       f.style.cssText = "position:fixed;left:-3000px;top:0;width:1200px;height:900px;border:0;opacity:0;pointer-events:none";
@@ -219,7 +219,7 @@
     if (f) {
       try {
         let doc = f.contentDocument;
-        await sleep(rnd(1500, 2500));
+        await sleep(rnd(700, 1200));
         if (hasCaptcha(doc)) {
           await waitHuman(doc, f);
           await sleep(2000);
@@ -229,9 +229,9 @@
         [...doc.querySelectorAll("button")].find(b => /^(rechazar|solo necesarias|continuar sin aceptar)/i.test((b.innerText || "").trim()))?.click();
         const btns = [...new Set([...doc.querySelectorAll(PHONE_BTN_SEL),
           ...[...doc.querySelectorAll('button, a, [role="button"], span')].filter(b => PHONE_BTN.test((b.innerText || b.getAttribute("aria-label") || "").trim()))])];
-        for (const b of btns.slice(0, 3)) { try { b.click(); } catch {} await sleep(rnd(1500, 2500)); if (phonesIn(doc).length) break; }
+        for (const b of btns.slice(0, 3)) { try { b.click(); } catch {} await sleep(rnd(900, 1400)); if (phonesIn(doc).length) break; }
         let phones = phonesIn(doc);
-        for (let i = 0; i < 4 && !phones.length && btns.length; i++) { await sleep(1000); phones = phonesIn(doc); }
+        for (let i = 0; i < 3 && !phones.length && btns.length; i++) { await sleep(700); phones = phonesIn(doc); }
         return {phones, text: detailText(doc), name: detailName(doc), seller: detailSeller(doc)};
       } catch (e) { /* cai no modo sem clique */ } finally { f.remove(); }
     }
@@ -251,7 +251,7 @@
   async function enrich(items, opts) {
     // entra em cada anúncio novo, clica em "Ver teléfono"/"Llamar" e pega o número (e o texto completo)
     const max = opts.max_details ?? 40;
-    const [dmin, dmax] = opts.delay_seconds || [3, 6];
+    const [dmin, dmax] = opts.detail_delay || [1.2, 2.5];   // pausa entre um anúncio e outro (a pausa entre sites continua maior)
     let n = 0;
     for (const it of items) {
       if (!it._ad || it._known || n >= max || window.__serviiaStop) continue;

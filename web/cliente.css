@@ -294,3 +294,6 @@ details p { color: var(--muted); margin: 10px 0 0; }
 .q-flag svg { width: 100%; height: 100%; display: block; }
 .quote { display: flex; flex-direction: column; }
 .quote p { flex: 1; }
+
+.wa-hint { flex-basis: 100%; font-size: 12.5px; color: var(--muted); text-align: right; }
+@media (max-width: 640px) { .wa-hint { text-align: center; } }
