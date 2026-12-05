@@ -125,8 +125,12 @@
   }
 
   // fotos do imóvel: só imagens grandes do anúncio (nada de logo, ícone, mapa ou avatar); depois o servidor escolhe 2 ao acaso
+  function photoKey(u) {
+    try { const p = new URL(u).pathname.split("/").filter(Boolean); return (p.pop() || u).replace(/\.(jpe?g|webp|png|avif|gif)$/i, "").replace(/[_-](\d{2,4}x\d{2,4}|small|medium|large|thumb|w\d+)$/i, ""); }
+    catch { return u; }
+  }
   function photosIn(root) {
-    const urls = [];
+    const urls = []; const seenKeys = new Set();
     for (const img of root.querySelectorAll("img, source")) {
       let src = img.currentSrc || img.getAttribute("src") || img.getAttribute("data-src") || img.getAttribute("data-ondemand-img") || "";
       if (!src && img.getAttribute("srcset")) src = img.getAttribute("srcset").split(",").pop().trim().split(" ")[0];
@@ -138,9 +142,14 @@
       // idealista: só as fotos do anúncio (servidor de imagens deles)
       if (/idealista\./.test(location.hostname) && !/image\.master/.test(src)) continue;
       const w = img.naturalWidth || +img.getAttribute("width") || 0;
-      if (img.tagName === "IMG" && w && w < 200) continue;
+      const h = img.naturalHeight || +img.getAttribute("height") || 0;
+      if (img.tagName === "IMG" && ((w && w < 200) || (h && h < 150))) continue;   // ícones e faixas/banners
       try { src = new URL(src, location.href).href; } catch { continue; }
-      if (!urls.includes(src)) urls.push(src);
+      // a mesma foto vem em vários tamanhos/formatos (webp, jpg): conta uma vez só
+      const key = photoKey(src);
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      urls.push(src);
       if (urls.length >= 12) break;
     }
     return urls;

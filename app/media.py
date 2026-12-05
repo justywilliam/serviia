@@ -18,9 +18,7 @@ _LAST_ERR = [""]
 def pick(urls, n=2):
     """2 fotos diferentes, ao acaso (não sempre a 1ª e a 2ª)."""
     urls = [u for u in dict.fromkeys(urls or []) if isinstance(u, str) and u.startswith("http")]
-    if len(urls) <= n:
-        return urls
-    return random.sample(urls, n)
+    return random.sample(urls, min(n, len(urls)))
 
 
 def _download(url, dest):
@@ -44,21 +42,43 @@ def _download(url, dest):
         return False
 
 
-def _work(oid, urls):
+def _looks_blank(data):
+    """Retângulo liso (esqueleto de carregamento, imagem vazia): quase sem variação de cor."""
+    try:
+        from io import BytesIO
+        from PIL import Image, ImageStat
+        im = Image.open(BytesIO(data)).convert("L").resize((40, 40))
+        return ImageStat.Stat(im).stddev[0] < 8
+    except Exception:
+        return False
+
+
+def _work(oid, urls, want=2):
+    import hashlib
     MEDIA.mkdir(parents=True, exist_ok=True)
-    saved = []
-    for i, u in enumerate(urls):
+    saved, hashes = [], set()
+    for u in urls[:8]:
+        if len(saved) >= want:
+            break
         ext = ".webp" if ".webp" in u.lower() else ".png" if ".png" in u.lower() else ".jpg"
-        name = f"{oid}_{i}{ext}"
-        if _download(u, MEDIA / name):
-            saved.append(f"/media/{name}")
+        name = f"{oid}_{len(saved)}{ext}"
+        if not _download(u, MEDIA / name):
+            continue
+        data = (MEDIA / name).read_bytes()
+        hsh = hashlib.md5(data).hexdigest()
+        if hsh in hashes or _looks_blank(data):     # a mesma foto duas vezes / retângulo vazio
+            (MEDIA / name).unlink(missing_ok=True)
+            continue
+        hashes.add(hsh)
+        saved.append(f"/media/{name}")
     db.update("opportunities", oid, {"images": saved})
     if urls and not saved:
         db.log("warn", "fotos", f"Não consegui baixar as fotos do anúncio {oid} ({_LAST_ERR[0]}): {urls[0][:120]}")
 
 
 def save_images(oid, urls, wait=False):
-    chosen = pick(urls)
+    # ordem ao acaso: as 2 primeiras que derem certo (e forem diferentes) ficam
+    chosen = pick(urls, n=8)
     if not chosen:
         db.update("opportunities", oid, {"images": []})
         return
