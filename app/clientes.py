@@ -340,7 +340,7 @@ async def listings(request):
         # o cliente não vê há quanto tempo foi publicado (evita corrida ao mesmo proprietário)
         r.pop("published_at", None)
         r.pop("discovered_at", None)
-        r["text"] = re.sub(r"\n?Tel[eé]fono: [^\n]*", "", r["text"] or "").strip()
+        r["text"] = clean_text(r["text"])
         # só o primeiro nome de quem anunciou
         r["author_name"] = (r["author_name"] or "").split(" ")[0][:30] or None
     return J({"total": total, "page": page, "size": size, "items": rows})
@@ -365,6 +365,20 @@ async def report_rented(request):
         db.update("opportunities", oid, {"status": "alugada_auto", "updated_at": db.now_iso()})
         db.log("info", "clientes", f"Anúncio Ref. {ref_of(oid)} saiu do site: {n} clientes avisaram que já foi alugado")
     return J({"ok": True, "reports": n})
+
+
+_AGE = re.compile(r"\b(publicado|actualizado|anunciado)\s+(hoy|ayer|anteayer|hace\s+[^\n.,;]{1,25})|\bhace\s+\d+\s+(minutos?|horas?|d[ií]as?|semanas?|mes(es)?)\b", re.I)
+
+
+def clean_text(t):
+    """Texto para o cliente: sem o contador de fotos do portal ("1/ 12"), sem telefone repetido e sem a idade do anúncio."""
+    t = re.sub(r"\n?Tel[eé]fono: [^\n]*", "", t or "")
+    t = _AGE.sub("", t)
+    t = re.sub(r"\s+\d{1,2}\s+(minutos?|horas?|d[ií]as?)\s*$", "", t, flags=re.I | re.M)   # "3 horas" no fim do cartão
+    lines = [l.strip() for l in t.split("\n")]
+    while lines and re.fullmatch(r"\d{1,3}\s*/?\s*(\d{1,3})?|", lines[0]):
+        lines.pop(0)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
 # ---------------------------------------------------------------- administrador

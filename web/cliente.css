@@ -331,3 +331,6 @@ details p { color: var(--muted); margin: 10px 0 0; }
   .ad-media .ph a, .ad-media .ph-empty { aspect-ratio: 1 / 1; }
   .ad-media .ph-empty { aspect-ratio: 4 / 3; }
 }
+@media (max-width: 899px) {
+  .ph-empty { aspect-ratio: auto; height: 64px; font-size: 28px; }
+}
