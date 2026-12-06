@@ -1,0 +1,54 @@
+import { EmailMessage } from "cloudflare:email";
+
+// SERVIA Home — e-mails de suporte@ e atendimento@:
+// 1) repassa para o Gmail do William; 2) manda UMA resposta automática por dia para cada pessoa.
+const ENCAMINHAR = "william.justy@gmail.com";
+const CAIXAS = {
+  "suporte@serviahome.com": { equipe: "soporte", assinatura: "Equipo de Soporte – SERVIA Home" },
+  "atendimento@serviahome.com": { equipe: "atención al cliente", assinatura: "Equipo de Atención al Cliente – SERVIA Home" },
+};
+
+export default {
+  async email(message, env, ctx) {
+    await message.forward(ENCAMINHAR);
+    try {
+      const para = (message.to || "").toLowerCase();
+      const caixa = CAIXAS[para];
+      if (!caixa) return;
+      const de = (message.from || "").toLowerCase();
+      const h = message.headers;
+      // não responde robôs, listas, respostas automáticas nem o próprio domínio
+      if (/no-?reply|mailer-daemon|postmaster|bounce/.test(de) || de.endsWith("@serviahome.com")) return;
+      if ((h.get("auto-submitted") || "no").toLowerCase() !== "no") return;
+      if (h.get("list-id") || h.get("list-unsubscribe") || /bulk|junk|list/i.test(h.get("precedence") || "")) return;
+      // no máximo 1 resposta automática por dia para cada pessoa
+      const chave = new Request("https://autoresposta.serviahome.com/" + encodeURIComponent(para + "|" + de));
+      if (await caches.default.match(chave)) return;
+      await caches.default.put(chave, new Response("1", { headers: { "Cache-Control": "max-age=86400" } }));
+      const id = h.get("message-id") || "";
+      const texto =
+        "Mensaje automático.\r\n\r\n" +
+        "Hola, hemos recibido tu mensaje. Será analizado por nuestro equipo de " + caixa.equipe +
+        " y te responderemos en un plazo de 24 a 48 horas laborables, o como máximo en 15 días hábiles.\r\n\r\n" +
+        caixa.assinatura + "\r\n" + para + " · serviahome.com\r\n";
+      const bruto = [
+        "From: SERVIA Home <" + para + ">",
+        "To: " + message.from,
+        "Subject: Hemos recibido tu mensaje",
+        "Message-ID: <" + crypto.randomUUID() + "@serviahome.com>",
+        "In-Reply-To: " + id,
+        "References: " + id,
+        "Date: " + new Date().toUTCString(),
+        "Auto-Submitted: auto-replied",
+        "MIME-Version: 1.0",
+        "Content-Type: text/plain; charset=utf-8",
+        "Content-Transfer-Encoding: 8bit",
+        "",
+        texto,
+      ].join("\r\n");
+      await message.reply(new EmailMessage(para, message.from, bruto));
+    } catch (e) {
+      console.log("resposta automática falhou:", e && e.message);
+    }
+  },
+};
