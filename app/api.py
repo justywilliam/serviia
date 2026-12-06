@@ -220,6 +220,22 @@ async def change_password(request):
 
 
 @need_user
+async def security_email_key(request):
+    """O administrador cola a chave do Resend (envio de e-mails). Ela nunca volta para a tela."""
+    from . import security
+    b = await body(request)
+    key = (b.get("key") or "").strip()
+    if key and not key.startswith("re_"):
+        return J({"error": "A chave do Resend começa com re_"}, 400)
+    db.set_setting("resend_api_key", key)
+    if key and b.get("test"):
+        ok = security.send_alert("✅ SERVIA Home: teste de alerta por e-mail",
+                                 "Se você recebeu este e-mail, os alertas de segurança do painel estão funcionando.")
+        return J({"ok": ok, "tested": True})
+    return J({"ok": True})
+
+
+@need_user
 async def security_info(request):
     from . import security
     st = db.get_setting("login_fails") or {}
@@ -1307,6 +1323,7 @@ routes = [
     Route("/api/me", me),
     Route("/api/me/password", change_password, methods=["POST"]),
     Route("/api/security", security_info),
+    Route("/api/security/email_key", security_email_key, methods=["POST"]),
     Route("/api/stats", stats),
     Route("/api/home/summary", home_summary),
     Route("/api/home/only", home_only, methods=["POST"]),

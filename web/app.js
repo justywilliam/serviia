@@ -696,8 +696,18 @@ VIEWS.seguranca = async () => {
     <p>Errou a senha <b>${d.max_tries} vezes</b> → aquele endereço fica <b>bloqueado por ${d.lock_min} minutos</b> e vai um alerta para:
       <b>${d.alert_emails.map(esc).join("</b> e <b>")}</b>.</p>
     <p>Envio dos alertas por e-mail: ${d.email_ok ? "✅ ligado" : "⏳ ainda não configurado (os alertas ficam no Histórico até ligar o envio)"}</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0">
+      <input id="rsKey" type="password" placeholder="Cole aqui a chave do Resend (começa com re_)" style="flex:1;min-width:260px" autocomplete="off">
+      <button class="btn" id="rsSave">Salvar e mandar e-mail de teste</button></div>
     ${d.locked.length ? `<p><b>Bloqueados agora:</b> ${d.locked.map(l => esc(l.who.replace("ip:", "endereço ").replace("user:", "usuário ")) + " até " + esc(fmt(l.until))).join(", ")}</p>` : "<p class='muted'>Ninguém bloqueado agora.</p>"}
   </div>`;
+  $("#rsSave").onclick = async () => {
+    const k = $("#rsKey").value.trim(); if (!k) return toast("Cole a chave primeiro");
+    try {
+      const r = await api("/security/email_key", {method: "POST", body: {key: k, test: true}});
+      toast(r.ok ? "✅ Salvo — confira o e-mail de teste" : "Salvo, mas o teste falhou (veja o Histórico)"); VIEWS.seguranca();
+    } catch {}
+  };
   $("#pwForm").onsubmit = async e => {
     e.preventDefault();
     const f = new FormData(e.target);
