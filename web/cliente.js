@@ -582,11 +582,12 @@ function photos(o) {
   // uma foto por vez, no mesmo quadro; as setinhas (ou tocar na foto) passam para a próxima
   const nav = imgs.length > 1 ? `<button type="button" class="ph-prev" data-ph="-1" aria-label="Anterior">‹</button>
       <button type="button" class="ph-next" data-ph="1" aria-label="Siguiente">›</button><span class="ph-count">1/${imgs.length}</span>` : "";
-  return `<div class="ph" data-i="0">${imgs.map((u, i) => `<img class="${i ? "" : "on"}" src="${esc(u)}" loading="lazy" alt="" draggable="false" onerror="phBroken(this)">`).join("")}${nav}</div>
+  const logo = o.logo_over ? `<img class="ph-logo" src="/static/img/logo-overlay.png" alt="" draggable="false">` : "";
+  return `<div class="ph" data-i="0">${imgs.map((u, i) => `<img class="${i ? "" : "on"}" src="${esc(u)}" loading="lazy" alt="" draggable="false" onerror="phBroken(this)">`).join("")}${logo}${nav}</div>
     <div class="ph-note">${esc(t(o.third_party ? "foto_sin_ter" : "foto_con"))}</div>`;
 }
 function phShow(box, step) {
-  const imgs = [...box.querySelectorAll("img")]; if (!imgs.length) return;
+  const imgs = [...box.querySelectorAll("img:not(.ph-logo)")]; if (!imgs.length) return;
   const i = ((+box.dataset.i || 0) + step + imgs.length) % imgs.length;
   box.dataset.i = i;
   imgs.forEach((im, k) => im.classList.toggle("on", k === i));
@@ -594,7 +595,7 @@ function phShow(box, step) {
 }
 window.phBroken = img => {
   const box = img.closest(".ph"); img.remove();
-  const imgs = box.querySelectorAll("img");
+  const imgs = box.querySelectorAll("img:not(.ph-logo)");
   if (imgs.length < 2) box.querySelectorAll(".ph-prev,.ph-next,.ph-count").forEach(e => e.remove());
   if (!imgs.length) { box.outerHTML = `<div class="ph-empty">?</div>`; return; }
   box.dataset.i = -1; phShow(box, 1);

@@ -349,3 +349,5 @@ details p { color: var(--muted); margin: 10px 0 0; }
 .ph-prev { left: 8px; } .ph-next { right: 8px; }
 .ph-count { position: absolute; right: 8px; bottom: 8px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; font-weight: 700; border-radius: 20px; padding: 2px 9px; }
 .ph-illus img { cursor: default; }
+.ph img.ph-logo { position: absolute; right: auto; bottom: auto; left: 50%; top: 50%; width: 72%; height: auto; transform: translate(-50%, -50%);
+  opacity: 1; pointer-events: none; object-fit: contain; }

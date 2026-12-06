@@ -338,8 +338,11 @@ async def listings(request):
         r["images"] = db.jload(r.get("images"), []) or []
         # anúncio com telefone vindo de portal com marca d'água (idealista): mostra a imagem da cidade com a logo SERVIA Home
         if not r.get("third_party") and "idealista" in (r.get("platform") or ""):
-            r["images"] = [city_image(loc)]
-            r["illus"] = True
+            if loc in LOGO_OVER_CITIES and r["images"]:
+                r["logo_over"] = True       # teste: fotos reais com a logo SERVIA Home por cima, no meio
+            else:
+                r["images"] = [city_image(loc)]
+                r["illus"] = True
         if not r.get("third_party"):
             r["url"] = None           # anúncio com telefone: o cliente não vê o link de origem
         # o cliente não vê há quanto tempo foi publicado (evita corrida ao mesmo proprietário)
@@ -375,6 +378,10 @@ async def report_rented(request):
 _CITY_IMG = {"Madrid": "madrid", "Barcelona": "barcelona", "Valencia": "valencia", "Málaga": "malaga", "Sevilla": "sevilla",
              "Alicante": "alicante", "Murcia": "murcia", "Zaragoza": "zaragoza", "Granada": "granada",
              "Palma de Mallorca": "palma"}
+
+
+# teste do MVP: nestas cidades os anúncios do idealista mostram as fotos reais com a logo no meio
+LOGO_OVER_CITIES = {"Madrid"}
 
 
 def city_image(loc):
