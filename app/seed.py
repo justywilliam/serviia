@@ -441,6 +441,8 @@ def run_home():
     for k, v in HOME_SETTINGS.items():
         if db.get_setting(k) is None:
             db.set_setting(k, v)
+    if db.get_setting("alert_emails") is None:
+        db.set_setting("alert_emails", ["william.justy@hotmail.com", "william.justy@gmail.com"])
     if not db.get_setting("home_schedule_2x_v1"):
         db.set_setting("home_schedule", ["10:00", "18:00"])     # pedido: 2 rodadas por dia
         db.set_setting("home_schedule_2x_v1", True)

@@ -66,10 +66,17 @@ def pid(request, name="id"):
 
 # ---------------------------------------------------------------- auth
 async def login(request):
+    from . import security
     b = await body(request)
+    ip = security.client_ip(request)
+    mins = security.locked(ip, b.get("username", ""))
+    if mins:
+        return J({"error": f"Muitas senhas erradas. Tente de novo em {mins} minuto(s)."}, 429)
     tok = auth.login(b.get("username", ""), b.get("password", ""))
     if not tok:
+        security.failed(ip, b.get("username", ""), request)
         return J({"error": "usuário ou senha inválidos"}, 401)
+    security.succeeded(ip, b.get("username", ""))
     r = J({"ok": True})
     r.set_cookie(COOKIE, tok, httponly=True, samesite="lax", max_age=14 * 86400)
     return r
@@ -188,6 +195,38 @@ async def home_media_test(request):
         except Exception as e:
             out["ref" if ref else "noref"] = str(e)[:120]
     return J(out)
+
+
+@need_user
+async def change_password(request):
+    """O próprio administrador troca a senha: pede a atual, a nova duas vezes, e exige senha forte."""
+    from . import security
+    b = await body(request)
+    u = db.one("SELECT * FROM users WHERE id=?", (request.state.user["id"],))
+    if not u or not auth.check_password(b.get("current", ""), u["password_hash"]):
+        security.failed(security.client_ip(request), u["username"] if u else "", request)
+        return J({"error": "A senha atual está errada."}, 400)
+    new = b.get("new", "")
+    if new != b.get("confirm", ""):
+        return J({"error": "A nova senha e a confirmação não são iguais."}, 400)
+    if not security.strong(new):
+        return J({"error": "Senha fraca: use no mínimo 10 caracteres, com letras, números e um símbolo (ex.: ! @ # $)."}, 400)
+    db.update("users", u["id"], {"password_hash": auth.hash_password(new)})
+    # derruba as outras sessões abertas (outros navegadores precisam entrar de novo com a senha nova)
+    cur = auth._h(request.cookies.get(COOKIE) or "")
+    db.execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", (u["id"], cur))
+    db.log("info", "seguranca", f"Senha do usuário {u['username']} trocada")
+    return J({"ok": True})
+
+
+@need_user
+async def security_info(request):
+    from . import security
+    st = db.get_setting("login_fails") or {}
+    now = db.now_iso()
+    return J({"alert_emails": db.get_setting("alert_emails") or [], "email_ok": bool(db.get_setting("resend_api_key")),
+              "max_tries": security.MAX_IP, "lock_min": security.LOCK_MIN,
+              "locked": [{"who": k, "until": v["until"]} for k, v in st.items() if (v.get("until") or "") > now]})
 
 
 @need_user
@@ -1266,6 +1305,8 @@ routes = [
     Route("/api/setup", setup, methods=["POST"]),
     Route("/api/logout", logout, methods=["POST"]),
     Route("/api/me", me),
+    Route("/api/me/password", change_password, methods=["POST"]),
+    Route("/api/security", security_info),
     Route("/api/stats", stats),
     Route("/api/home/summary", home_summary),
     Route("/api/home/only", home_only, methods=["POST"]),

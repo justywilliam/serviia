@@ -169,3 +169,24 @@ def test_check_round_only_checks(home_mode):
     assert tasks and all(t["key"].startswith("k:") and t["known_stop"] == 0 for t in tasks)
     ENGINE.finish_round()
     assert db.get_setting("round_kind") == "busca"
+
+
+def test_login_lockout_and_password_change(home_mode):
+    from starlette.testclient import TestClient
+    from app import auth
+    from app.main import app
+    if not db.one("SELECT id FROM users WHERE username='adm'"):
+        db.insert("users", {"username": "adm", "password_hash": auth.hash_password("Velha#2026x"), "role": "admin",
+                            "active": 1, "created_at": db.now_iso()})
+    c = TestClient(app)
+    for _ in range(10):
+        assert c.post("/api/login", json={"username": "adm", "password": "errada"}).status_code == 401
+    assert c.post("/api/login", json={"username": "adm", "password": "Velha#2026x"}).status_code == 429
+    db.set_setting("login_fails", {})
+    assert c.post("/api/login", json={"username": "adm", "password": "Velha#2026x"}).status_code == 200
+    r = c.post("/api/me/password", json={"current": "Velha#2026x", "new": "fraca", "confirm": "fraca"})
+    assert r.status_code == 400
+    r = c.post("/api/me/password", json={"current": "Velha#2026x", "new": "Nova#Senha2026", "confirm": "Nova#Senha2026"})
+    assert r.status_code == 200
+    db.set_setting("login_fails", {})
+    assert c.post("/api/login", json={"username": "adm", "password": "Nova#Senha2026"}).status_code == 200

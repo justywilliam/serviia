@@ -677,5 +677,36 @@ VIEWS.backup = async () => {
   if (d.running) poll();
 };
 
+/* ------------------------------------------------------------ segurança: trocar senha, bloqueio, alertas */
+VIEWS.seguranca = async () => {
+  const d = await api("/security");
+  view.innerHTML = `<div class="head"><div><h1>🔒 Segurança</h1><p class="muted">Senha do painel, bloqueio de quem erra a senha e alertas por e-mail.</p></div></div>
+  <div class="panel" style="max-width:520px">
+    <h3 style="margin-top:0">Trocar a minha senha</h3>
+    <form id="pwForm" class="form" style="display:grid;gap:10px">
+      <label>Senha atual<input type="password" name="current" autocomplete="current-password" required></label>
+      <label>Nova senha<input type="password" name="new" autocomplete="new-password" required></label>
+      <label>Repita a nova senha<input type="password" name="confirm" autocomplete="new-password" required></label>
+      <p class="muted" style="margin:0">Mínimo 10 caracteres, com letras, números e um símbolo (ex.: ! @ # $). Os outros navegadores onde você está logado saem e precisam entrar com a senha nova.</p>
+      <p><button class="btn primary">Trocar senha</button></p>
+    </form>
+  </div>
+  <div class="panel">
+    <h3 style="margin-top:0">Proteção contra quem tenta adivinhar a senha</h3>
+    <p>Errou a senha <b>${d.max_tries} vezes</b> → aquele endereço fica <b>bloqueado por ${d.lock_min} minutos</b> e vai um alerta para:
+      <b>${d.alert_emails.map(esc).join("</b> e <b>")}</b>.</p>
+    <p>Envio dos alertas por e-mail: ${d.email_ok ? "✅ ligado" : "⏳ ainda não configurado (os alertas ficam no Histórico até ligar o envio)"}</p>
+    ${d.locked.length ? `<p><b>Bloqueados agora:</b> ${d.locked.map(l => esc(l.who.replace("ip:", "endereço ").replace("user:", "usuário ")) + " até " + esc(fmt(l.until))).join(", ")}</p>` : "<p class='muted'>Ninguém bloqueado agora.</p>"}
+  </div>`;
+  $("#pwForm").onsubmit = async e => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try {
+      await api("/me/password", {method: "POST", body: {current: f.get("current"), new: f.get("new"), confirm: f.get("confirm")}});
+      toast("✅ Senha trocada"); e.target.reset();
+    } catch {}
+  };
+};
+
 window.closeModal = closeModal;
 setupMode().then(boot);
