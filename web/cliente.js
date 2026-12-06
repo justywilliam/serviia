@@ -85,7 +85,7 @@ const T = {
     pr_s: "Un solo pago, sin permanencia ni renovación automática. IVA incluido.",
     pr_pago: "Pagas con",
     pr_como: "Elige tu plan, escríbenos por WhatsApp para confirmar el pago y activamos tu cuenta en el momento.",
-    ver_precios: "Ver precios →",
+    ver_precios: "Ver precios →", cta_q: "¿Por qué pagar un mes de alquiler a una agencia?", cta_t: "Con SERVIA Home accedes a pisos y habitaciones de particulares desde <b>{min} €/mes</b>. Pago único, sin permanencia.", ver_planes: "Ver planes y precios", reg_note: "Acceso de pago: después de registrarte eliges tu plan y te activamos por WhatsApp.",
     mas_elegido: "Más elegido",
     ahorras: "Ahorras {d} %",
     por_mes: "{p} € al mes",
@@ -194,7 +194,7 @@ const T = {
     pr_s: "Pagamento único, sem fidelidade nem renovação automática. IVA incluído.",
     pr_pago: "Pague com",
     pr_como: "Escolha seu plano, fale com a gente pelo WhatsApp para confirmar o pagamento e ativamos sua conta na hora.",
-    ver_precios: "Ver preços →",
+    ver_precios: "Ver preços →", cta_q: "Por que pagar um mês de aluguel a uma imobiliária?", cta_t: "Com a SERVIA Home você acessa apartamentos e quartos de particulares a partir de <b>{min} €/mês</b>. Pagamento único, sem fidelidade.", ver_planes: "Ver planos e preços", reg_note: "Acesso pago: depois de se cadastrar você escolhe seu plano e ativamos pelo WhatsApp.",
     mas_elegido: "Mais escolhido",
     ahorras: "Economize {d} %",
     por_mes: "{p} € por mês",
@@ -303,7 +303,7 @@ const T = {
     pr_s: "One-off payment, no commitment and no automatic renewal. VAT included.",
     pr_pago: "Pay with",
     pr_como: "Choose your plan, message us on WhatsApp to confirm your payment and we activate your account right away.",
-    ver_precios: "See pricing →",
+    ver_precios: "See pricing →", cta_q: "Why pay a month\u2019s rent to an agency?", cta_t: "With SERVIA Home you get flats and rooms from private owners from <b>{min} €/month</b>. One-time payment, no commitment.", ver_planes: "See plans and prices", reg_note: "Paid access: after signing up, choose your plan and we activate you via WhatsApp.",
     mas_elegido: "Most popular",
     ahorras: "Save {d} %",
     por_mes: "{p} € per month",
@@ -379,6 +379,8 @@ function renderPlans() {
     <div class="save ${p.descuento ? "" : "none"}">${p.descuento ? esc(t("ahorras").replace("{d}", p.descuento)) : ""}</div>
     <ul><li>${esc(t("inc1"))}</li><li>${esc(t("inc2"))}</li><li>${esc(t("inc3"))}</li><li>${esc(t(p.actualizaciones === 1 ? "inc4_1" : "inc4"))}</li></ul>
     <a class="btn primary" target="_blank" rel="noopener" href="${waLink(planMsg(p))}">${esc(t("quiero"))}</a></div>`).join("");
+  const min = Math.min(...PLANES.planes.map(p => p.por_mes));
+  $("#ctaT").innerHTML = t("cta_t").replace("{min}", eur(min));
   $("#payMethods").innerHTML = (PLANES.pagos || []).map(x => `<span>${esc(x)}</span>`).join("");
   // tela "em revisão": escolhe o plano e já abre o WhatsApp
   $("#pendPlans").innerHTML = `<p style="margin:0 0 4px;color:var(--navy);font-weight:600">${esc(t("elige"))}</p>` + PLANES.planes.map(p =>

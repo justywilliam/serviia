@@ -277,6 +277,10 @@ async def cities(request):
 
 async def plans(request):
     """Planos e preços (públicos, para a página inicial)."""
+    return J(plans_data())
+
+
+def plans_data():
     from .seed import HOME_SETTINGS
     pl = db.get_setting("home_plans") or HOME_SETTINGS["home_plans"]
     base = next((p_["precio"] for p_ in pl if int(p_.get("meses", 0)) == 1), None)
@@ -287,8 +291,8 @@ async def plans(request):
         out.append({"meses": m, "precio": pr, "por_mes": round(pr / m, 2), "sin_descuento": full,
                     "actualizaciones": int(p_.get("actualizaciones") or 3),
                     "descuento": int((1 - pr / full) * 100) if full and full > pr else 0, "destacado": bool(p_.get("destacado"))})
-    return J({"planes": out, "promo": db.get_setting("home_promo_label", ""),
-              "pagos": db.get_setting("home_payments") or HOME_SETTINGS["home_payments"], "whatsapp": SUPPORT_WHATSAPP})
+    return {"planes": out, "promo": db.get_setting("home_promo_label", ""),
+            "pagos": db.get_setting("home_payments") or HOME_SETTINGS["home_payments"], "whatsapp": SUPPORT_WHATSAPP}
 
 
 async def opinions(request):

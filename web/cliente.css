@@ -70,7 +70,7 @@ input, select { font: inherit; color: var(--ink); }
 .app { flex: 1; }
 .hero { background: linear-gradient(120deg, var(--navy) 0%, var(--navy-2) 55%, #0b6b74 100%); color: #fff; }
 .hero-in { max-width: 1240px; margin: 0 auto; padding: 30px 20px 64px; }
-.hero h1 { margin: 0 0 6px; font-size: 30px; letter-spacing: -.01em; }
+.hero h1, .hero .h1 { font-weight: 700; margin: 0 0 6px; font-size: 30px; letter-spacing: -.01em; }
 .hero p { margin: 0; color: #bfeee6; font-size: 17px; }
 .filters { max-width: 1240px; margin: -40px auto 0; padding: 0 20px; position: relative; }
 .filters-in { background: #fff; border-radius: var(--radius); box-shadow: 0 10px 30px rgba(11, 47, 74, .12); border: 1px solid var(--line);
@@ -129,7 +129,7 @@ input, select { font: inherit; color: var(--ink); }
   .auth-in { grid-template-columns: 1fr; gap: 30px; padding: 30px 16px; }
   .pitch h1 { font-size: 30px; }
   .brand img { height: 40px; }
-  .hero h1 { font-size: 23px; }
+  .hero h1, .hero .h1 { font-size: 23px; }
   .grid { grid-template-columns: 1fr; }
   .me span { display: none; }
 }
@@ -353,3 +353,12 @@ details p { color: var(--muted); margin: 10px 0 0; }
   opacity: .9; pointer-events: none; object-fit: contain; }
 .foot-support { justify-content: center; gap: 6px; font-weight: 600; }
 .foot-support a { color: var(--teal, #0d9488); text-decoration: none; }
+
+/* chamada de preço logo abaixo do texto principal */
+.cta-price { background: #fff; border: 1px solid #d7ece9; border-left: 4px solid var(--teal-2); border-radius: 14px; padding: 16px 18px; margin: -6px 0 22px; box-shadow: 0 6px 18px rgba(16,42,67,.06); }
+.cta-q { margin: 0 0 6px; font-size: 18px; font-weight: 800; color: var(--navy); line-height: 1.25; }
+.cta-t { margin: 0 0 14px; color: var(--navy-2); font-size: 15.5px; line-height: 1.45; }
+.cta-t b { color: var(--teal-2); font-size: 1.1em; white-space: nowrap; }
+.cta-btn { background: linear-gradient(135deg, var(--teal), var(--teal-2)) !important; color: #fff !important; font-weight: 800; display: block; width: 100%; text-align: center; font-size: 16.5px; padding: 13px 16px; }
+.reg-note { margin: 0 0 4px; padding: 10px 12px; background: #fff7e6; border: 1px solid #f3dca6; border-radius: 10px; color: #6b4e10; font-size: 14px; line-height: 1.4; }
+@media (max-width: 600px) { .cta-q { font-size: 17px; } .cta-price { padding: 14px; } }

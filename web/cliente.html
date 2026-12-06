@@ -39,7 +39,11 @@
     <div class="pitch">
       <h1 data-i18n="lema">Alquileres sin la burocracia de las inmobiliarias</h1>
       <p class="lead" data-i18n="lema2">Sin comisiones abusivas. Aquí negocias directamente con el propietario.</p>
-      <a href="#precios" class="see-prices" id="seePrices" data-i18n="ver_precios">Ver precios →</a>
+      <div class="cta-price">
+        <p class="cta-q" data-i18n="cta_q">¿Por qué pagar un mes de alquiler a una agencia?</p>
+        <p class="cta-t" id="ctaT">Con SERVIA Home accedes a pisos y habitaciones de particulares desde <b>9 €/mes</b>. Pago único, sin permanencia.</p>
+        <a href="#precios" class="btn primary cta-btn" id="seePrices" data-i18n="ver_planes">Ver planes y precios</a>
+      </div>
       <ul class="perks">
         <li><span class="ic">✓</span><span data-i18n="perk1">Solo anuncios de particulares, sin agencias</span></li>
         <li><span class="ic">✓</span><span data-i18n="perk2">Teléfono del propietario en cada anuncio</span></li>
@@ -56,6 +60,7 @@
         <p class="err" id="loginErr"></p>
       </form>
       <form id="fReg" class="form hidden" autocomplete="on">
+        <p class="reg-note" data-i18n="reg_note">Acceso de pago: después de registrarte eliges tu plan y te activamos por WhatsApp.</p>
         <label><span data-i18n="nombre">Nombre completo</span><input name="nombre" autocomplete="name" required></label>
         <label><span data-i18n="tel">Teléfono / WhatsApp</span>
           <div class="tel-row"><select name="pais" id="fPais" aria-label="País">
@@ -188,7 +193,7 @@
 <section id="vApp" class="app hidden">
   <div class="hero">
     <div class="hero-in">
-      <h1 data-i18n="lema">Alquileres sin la burocracia de las inmobiliarias</h1>
+      <p class="h1" role="heading" aria-level="2" data-i18n="lema">Alquileres sin la burocracia de las inmobiliarias</p>
       <p data-i18n="lema2">Sin comisiones abusivas. Aquí negocias directamente con el propietario.</p>
     </div>
   </div>

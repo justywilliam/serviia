@@ -232,3 +232,13 @@ def test_invites_and_points(home_mode):
     a.post(f"/api/convites/{rid}", json={"action": "excluir"})
     assert not db.one("SELECT id FROM referrers WHERE id=?", (rid,))
     assert db.one("SELECT referrer_id FROM clients WHERE email='c1@x.com'")["referrer_id"] is None
+
+
+def test_home_page_has_prices_in_html(home_mode):
+    from starlette.testclient import TestClient
+    from app.main import app
+    h = TestClient(app).get("/").text
+    assert 'application/ld+json' in h and '"priceCurrency": "EUR"' in h and 'rel="canonical"' in h
+    assert '<div class="plans" id="plans"><div class="plan' in h and "Bizum" in h
+    assert h.count("<h1") == 1
+    assert "Sitemap:" in TestClient(app).get("/robots.txt").text
