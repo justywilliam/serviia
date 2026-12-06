@@ -391,6 +391,8 @@ def clean_text(t):
     t = _AGE.sub("", t)
     t = re.sub(r"\s+\d{1,2}\s+(minutos?|horas?|d[ií]as?)\s*$", "", t, flags=re.I | re.M)   # "3 horas" no fim do cartão
     lines = [l.strip() for l in t.split("\n")]
+    # restos da página do portal (contador de fotos do Wallapop, "Vendido por:")
+    lines = [l for l in lines if not re.fullmatch(r"(image|imagen|foto)\s+\d+\s+(of|de)\s+\d+|vendido por:?", l, re.I)]
     while lines and re.fullmatch(r"\d{1,3}\s*/?\s*(\d{1,3})?|", lines[0]):
         lines.pop(0)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
