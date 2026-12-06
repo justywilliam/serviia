@@ -691,7 +691,8 @@ VIEWS.convites = async () => {
     ["Total aprovados", r => `<b>${r.total}</b><br><span class="muted">nunca zera</span>`],
     ["", r => `<button class="btn sm" data-ls="${r.id}">👥 Ver indicados</button>
       ${arch ? `<button class="btn sm" data-ra="${r.id}">Reativar</button>`
-             : `<button class="btn sm" data-z="${r.id}">Zerar pontos</button> <button class="btn sm" data-ar="${r.id}">Arquivar</button>`}`]];
+             : `<button class="btn sm" data-z="${r.id}">Zerar pontos</button> <button class="btn sm" data-ar="${r.id}">Arquivar</button>`}
+      <button class="btn sm danger" data-ex="${r.id}">Excluir</button>`]];
   view.innerHTML = `<div class="head"><div><h1>🎟️ Convites</h1><p class="muted">Cadastre quem vai indicar clientes. Cada um ganha um código e um link (serviahome.com/invite/CÓDIGO).
     Quem entra pelo link já encontra o código preenchido no cadastro (fica guardado 60 dias); quem não usou o link pode digitar o código.
     Cada cliente indicado que você <b>aprovar</b> soma <b>+1 ponto</b> para o indicador.</p></div><button class="btn primary" id="rfAdd">+ Novo indicador</button></div>
@@ -702,11 +703,11 @@ VIEWS.convites = async () => {
       <div class="form" style="display:grid;gap:10px">
         <label>Nome do indicador<input id="rfName" placeholder="Anderson Silva"></label>
         <label>E-mail do indicador<input id="rfEmail" type="email" placeholder="anderson@gmail.com"></label>
-        <label>Código (você escolhe)<input id="rfCode" placeholder="ANDERSON10" style="text-transform:uppercase"></label>
+        <label>Código (você escolhe)<input id="rfCode" placeholder="Anderson10"></label>
         <p class="muted" id="rfPrev" style="margin:0"></p></div>
       <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn primary" id="rfOk">Criar</button></div>`);
-    const norm = v => (v || "").toUpperCase().replace(/[^A-Z0-9_-]/g, "");
-    const prev = () => { const c = norm($("#rfCode").value); $("#rfPrev").innerHTML = c ? `Link: <b>serviahome.com/invite/${esc(c)}</b>` : "Só letras, números, _ e -. Maiúscula ou minúscula tanto faz."; };
+    const norm = v => (v || "").replace(/[^A-Za-z0-9_-]/g, "");
+    const prev = () => { const c = norm($("#rfCode").value); $("#rfPrev").innerHTML = c ? `Link: <b>serviahome.com/invite/${esc(c)}</b>` : "Só letras, números, _ e -. Fica como você escrever; na hora de usar, maiúscula ou minúscula tanto faz."; };
     $("#rfCode").oninput = prev; prev();
     $("#rfName").oninput = () => { if (!$("#rfCode").dataset.touched) { $("#rfCode").value = norm(($("#rfName").value.split(" ")[0] || "")); prev(); } };
     $("#rfCode").onkeydown = () => { $("#rfCode").dataset.touched = 1; };
@@ -717,7 +718,7 @@ VIEWS.convites = async () => {
     };
   };
   view.onclick = async e => {
-    const d = e.target.dataset; const r = rows.find(x => x.id == (d.cp || d.ls || d.z || d.ar || d.ra));
+    const d = e.target.dataset; const r = rows.find(x => x.id == (d.cp || d.ls || d.z || d.ar || d.ra || d.ex));
     if (!r) return;
     if (d.cp) { try { await navigator.clipboard.writeText(r.link); toast("Link copiado: " + r.link); } catch { prompt("Copie o link:", r.link); } return; }
     if (d.ls) {
@@ -731,7 +732,8 @@ VIEWS.convites = async () => {
     }
     if (d.z && !confirm(`Zerar os pontos de ${r.name}? Hoje: ${r.points} ponto(s).\n(Use depois de pagar. O total de aprovados continua guardado.)`)) return;
     if (d.ar && !confirm(`Arquivar ${r.name}? O código ${r.code} e o link param de funcionar. Os números ficam guardados.`)) return;
-    await api(`/convites/${r.id}`, {method: "POST", body: {action: d.z ? "zerar" : d.ar ? "arquivar" : "reativar"}});
+    if (d.ex && !confirm(`EXCLUIR ${r.name} de vez? Não dá para desfazer.\nOs clientes que ele indicou continuam, mas perdem o "indicado por". Se só parou de trabalhar, use Arquivar.`)) return;
+    await api(`/convites/${r.id}`, {method: "POST", body: {action: d.z ? "zerar" : d.ar ? "arquivar" : d.ex ? "excluir" : "reativar"}});
     toast("OK"); VIEWS.convites();
   };
 };

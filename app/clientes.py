@@ -224,7 +224,7 @@ async def register(request):
     ref = None
     code = norm_code(b.get("codigo"))
     if code:
-        ref = db.one("SELECT id FROM referrers WHERE code=? AND active=1", (code,))
+        ref = db.one("SELECT id, code FROM referrers WHERE UPPER(code)=? AND active=1", (code.upper(),))
         if not ref:
             errs["codigo"] = "codigo_invalido"
     if errs:
@@ -534,16 +534,16 @@ async def admin_opp_status(request):
 # ---------------------------------------------------------------- convites (indicadores)
 def norm_code(v):
     """Código do indicador: só letras, números, _ e -; maiúscula/minúscula tanto faz."""
-    return re.sub(r"[^A-Z0-9_-]", "", str(v or "").upper())[:40]
+    return re.sub(r"[^A-Za-z0-9_-]", "", str(v or ""))[:40]
 
 
 async def invite(request):
     """serviahome.com/invite/CODIGO → guarda o código por 60 dias e abre o cadastro já preenchido."""
     code = norm_code(request.path_params["code"])
-    ok = code and db.one("SELECT id FROM referrers WHERE code=? AND active=1", (code,))
+    ok = code and db.one("SELECT id, code FROM referrers WHERE UPPER(code)=? AND active=1", (code.upper(),))
     r = RedirectResponse("/?registro=1", 303)
     if ok:
-        r.set_cookie(REF_COOKIE, code, max_age=REF_DAYS * 86400, samesite="lax")
+        r.set_cookie(REF_COOKIE, ok["code"], max_age=REF_DAYS * 86400, samesite="lax")
     return r
 
 
@@ -568,7 +568,7 @@ async def admin_referrers(request):
             return J({"error": "E-mail inválido."}, 400)
         if len(code) < 3:
             return J({"error": "O código precisa ter pelo menos 3 letras/números."}, 400)
-        if db.one("SELECT id FROM referrers WHERE code=?", (code,)):
+        if db.one("SELECT id FROM referrers WHERE UPPER(code)=?", (code.upper(),)):
             return J({"error": f"O código {code} já existe. Escolha outro."}, 409)
         rid = db.insert("referrers", {"name": name, "email": email, "code": code, "active": 1,
                                       "points": 0, "total": 0, "created_at": db.now_iso()})
@@ -598,6 +598,10 @@ async def admin_referrer(request):
         db.execute("UPDATE referrers SET active=0 WHERE id=?", (rid,))
     elif act == "reativar":
         db.execute("UPDATE referrers SET active=1 WHERE id=?", (rid,))
+    elif act == "excluir":
+        # os clientes continuam; só perdem o "indicado por"
+        db.execute("UPDATE clients SET referrer_id=NULL WHERE referrer_id=?", (rid,))
+        db.execute("DELETE FROM referrers WHERE id=?", (rid,))
     else:
         return J({"error": "ação inválida"}, 400)
     db.log("info", "convites", f"Indicador {r['name']} ({r['code']}): {act} por {u['username']} (pontos antes: {r['points']})")

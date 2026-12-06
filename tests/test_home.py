@@ -208,7 +208,7 @@ def test_invites_and_points(home_mode):
     # link guarda o código e abre o cadastro
     c = TestClient(app)
     r = c.get("/invite/Anderson10", follow_redirects=False)
-    assert r.status_code == 303 and "registro=1" in r.headers["location"] and "sh_ref=ANDERSON10" in r.headers["set-cookie"]
+    assert r.status_code == 303 and "registro=1" in r.headers["location"] and "sh_ref=anderson10" in r.headers["set-cookie"]
     base = {"nombre": "Cliente Teste", "telefono": "+34600000001", "password": "Cliente#2026"}
     r = c.post("/api/c/register", json={**base, "email": "c1@x.com", "codigo": "naoexiste"})
     assert r.status_code == 400 and r.json()["error"] == "codigo_invalido"
@@ -228,3 +228,7 @@ def test_invites_and_points(home_mode):
     r = TestClient(app).post("/api/c/register", json={**base, "email": "c3@x.com", "codigo": "ANDERSON10"})
     assert r.status_code == 400
     assert "Anderson" in str(a.get("/api/clients").json())
+    assert a.get("/api/convites").json()["items"][0]["code"] == "anderson10"   # guarda como foi escrito
+    a.post(f"/api/convites/{rid}", json={"action": "excluir"})
+    assert not db.one("SELECT id FROM referrers WHERE id=?", (rid,))
+    assert db.one("SELECT referrer_id FROM clients WHERE email='c1@x.com'")["referrer_id"] is None
