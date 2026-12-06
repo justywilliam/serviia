@@ -383,7 +383,7 @@ FB_GROUPS = [('1801833164332530', 'Trabajo Alicante', 'Alicante'), ('40381337797
 HOME_SETTINGS = dict(DEFAULT_SETTINGS, **{
     "run_modules": ["home"],
     "home_days": 7,                          # 1ª rodada: última semana; depois só o que é novo
-    "home_schedule": ["09:00", "15:00", "20:00"],   # horário da Espanha; uma rodada completa em cada horário
+    "home_schedule": ["10:00", "18:00"],   # horário da Espanha; uma rodada completa em cada horário
     "home_known_stop": 10,                   # numa lista, depois de 10 anúncios já conhecidos seguidos, para de descer
     "home_max_details": 40,                  # máximo de anúncios abertos (clique no telefone) por página, por rodada
     "home_page_scroll_rounds": 10,
@@ -439,6 +439,9 @@ def run_home():
     for k, v in HOME_SETTINGS.items():
         if db.get_setting(k) is None:
             db.set_setting(k, v)
+    if not db.get_setting("home_schedule_2x_v1"):
+        db.set_setting("home_schedule", ["10:00", "18:00"])     # pedido: 2 rodadas por dia
+        db.set_setting("home_schedule_2x_v1", True)
     if not db.get_setting("home_reclass_rooms_v1"):
         reclass_rooms()
     if db.get_setting("home_fix_idealista_imgs_v4") is None:

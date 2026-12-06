@@ -775,9 +775,13 @@ def _ext_tasks(s, pages, groups, fb, advance=False):
             stale = (not last) or datetime.fromisoformat(last) < datetime.now(timezone.utc) - timedelta(hours=26)
             # as primeiras visitas (e quando o grupo ficou parado >1 dia) leem os 3 dias inteiros;
             # depois, relê todos os posts de HOJE a cada visita
-            deep = (g.get("deep_reads") or 0) < deep_visits or stale
-            gdays = int(s.get("home_days", 7)) if (g.get("module") == "home") else days
+            home = g.get("module") == "home"
+            # SERVIA Home: só a 1ª leitura (ou grupo parado >26 h) é profunda; depois lê só o que entrou desde a última leitura
+            deep = (g.get("deep_reads") or 0) < (1 if home else deep_visits) or stale
+            gdays = int(s.get("home_days", 7)) if home else days
             cutoff = start_of_day_utc(gdays - 1 if deep else 0)
+            if home and not deep and last:
+                cutoff = datetime.fromisoformat(last) - timedelta(hours=1)
             url = g["url"] or ""
             if "facebook.com/groups/" in url:
                 url = url.split("?")[0] + "?sorting_setting=CHRONOLOGICAL"
@@ -785,6 +789,11 @@ def _ext_tasks(s, pages, groups, fb, advance=False):
                                 "id": g["id"], "name": g["name"], "url": g["url"], "open_url": url,
                                 "region": g["region"], "deep": deep, "cutoff_ms": int(cutoff.timestamp() * 1000),
                                 "max_rounds": int(s.get("extension_max_rounds_deep", 80) if deep else s.get("extension_max_rounds_today", 40))})
+            if home and not deep:
+                # tempo por grupo (o leitor converte: 60 voltas = até 10 min; 40 = até 5 min):
+                # grupo que trouxe muitos posts na leitura anterior é "grande"
+                big = (g.get("last_read_count") or 0) >= int(s.get("home_fb_big_posts", 30))
+                group_tasks[-1]["max_rounds"] = 60 if big else 40
     if config.IS_HOME:
         for t in page_tasks:
             t["scroll_rounds"] = int(s.get("home_page_scroll_rounds", 10))
@@ -904,7 +913,7 @@ def _interleave_by_city(page_tasks, group_tasks):
 
 def _build_tasks(s, advance):
     mods = run_modules(s)
-    groups = db.query("SELECT id, name, url, membership, region, category_slug, last_read_at, deep_reads, "
+    groups = db.query("SELECT id, name, url, membership, region, category_slug, last_read_at, deep_reads, last_read_count, "
                       "COALESCE(module,'servicos') AS module FROM fb_groups WHERE active=1 ORDER BY id")
     # dentro de cada módulo, Alicante capital primeiro
     groups.sort(key=lambda g: (0 if (g["region"] or "").strip().lower() == "alicante" else 1, g["id"]))

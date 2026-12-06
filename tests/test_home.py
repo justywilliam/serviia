@@ -129,10 +129,10 @@ def test_home_round_once(home_mode):
 def test_home_schedule_starts_once(home_mode, monkeypatch):
     from datetime import datetime
     from app import dates
-    fake = datetime(2026, 12, 5, 9, 5, tzinfo=dates.TZ)
+    fake = datetime(2026, 12, 5, 10, 5, tzinfo=dates.TZ)
     monkeypatch.setattr(dates, "now_local", lambda: fake)
     ENGINE._schedule_tick()
-    assert db.get_setting("engine_state") == "rodando" and db.get_setting("last_scheduled_slot") == "2026-12-05 09:00"
+    assert db.get_setting("engine_state") == "rodando" and db.get_setting("last_scheduled_slot") == "2026-12-05 10:00"
     ENGINE.finish_round()
     ENGINE._schedule_tick()      # mesmo horário: não repete
     assert db.get_setting("engine_state") == "parado"

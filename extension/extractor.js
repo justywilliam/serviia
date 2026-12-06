@@ -415,7 +415,9 @@
       return [];
     }
     // limite de tempo por página: um grupo enorme não pode travar o robô (o resto fica para a próxima rodada)
-    const deadline = Date.now() + (opts.max_minutes || 20) * 60000;
+    // Facebook: leitura profunda (80+ voltas) até 20 min; grupo grande (60+) até 10 min; normal até 5 min
+    const fbMin = maxRounds >= 80 ? 20 : maxRounds >= 60 ? 10 : 5;
+    const deadline = Date.now() + (opts.max_minutes || (location.hostname.includes("facebook.com") ? fbMin : 20)) * 60000;
     for (let i = 0; i <= maxRounds; i++) {
       expand(document);
       await sleep(rnd(800, 1400));
