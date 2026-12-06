@@ -383,6 +383,8 @@ FB_GROUPS = [('1801833164332530', 'Trabajo Alicante', 'Alicante'), ('40381337797
 HOME_SETTINGS = dict(DEFAULT_SETTINGS, **{
     "run_modules": ["home"],
     "home_days": 7,                          # 1ª rodada: última semana; depois só o que é novo
+    "home_check_time": "07:00",       # checagem diária dos anúncios (ainda no ar?)
+    "home_check_enabled": False,      # desligada até o administrador ativar
     "home_schedule": ["10:00", "18:00"],   # horário da Espanha; uma rodada completa em cada horário
     "home_known_stop": 10,                   # numa lista, depois de 10 anúncios já conhecidos seguidos, para de descer
     "home_max_details": 40,                  # máximo de anúncios abertos (clique no telefone) por página, por rodada

@@ -2,6 +2,7 @@
 import csv
 import io
 import json
+import re
 from datetime import timedelta
 from urllib.parse import urlparse
 
@@ -187,6 +188,63 @@ async def home_media_test(request):
         except Exception as e:
             out["ref" if ref else "noref"] = str(e)[:120]
     return J(out)
+
+
+@need_user
+async def home_backups(request):
+    from . import backup
+    return J({"items": backup.list_backups(), "last": db.get_setting("backup_last"), "drive_url": db.get_setting("backup_drive_url") or "",
+              "drive_last": db.get_setting("backup_drive_last"), "auto": bool(db.get_setting("backup_auto", True)),
+              "time": db.get_setting("backup_time") or "06:00", "script": backup.apps_script(),
+              "running": bool(db.get_setting("backup_running")),
+              "check_enabled": bool(db.get_setting("home_check_enabled", False)), "check_time": db.get_setting("home_check_time") or "07:00"})
+
+
+@need_user
+async def home_backup_now(request):
+    """Faz o backup completo agora (em segundo plano) e, se pedido, manda para o Drive."""
+    import threading
+    from . import backup
+    b = await body(request)
+    if db.get_setting("backup_running"):
+        return J({"ok": False, "error": "já tem um backup em andamento"})
+
+    def work():
+        db.set_setting("backup_running", True)
+        try:
+            backup.run("manual", drive=bool(b.get("drive", True)))
+        except Exception as e:
+            db.log("error", "backup", "Erro no backup", repr(e))
+        finally:
+            db.set_setting("backup_running", False)
+    threading.Thread(target=work, daemon=True).start()
+    return J({"ok": True})
+
+
+@need_user
+async def home_backup_config(request):
+    b = await body(request)
+    if "drive_url" in b:
+        u = (b.get("drive_url") or "").strip()
+        if u and not u.startswith("https://script.google.com/"):
+            return J({"error": "o link tem que começar com https://script.google.com/"}, 400)
+        db.set_setting("backup_drive_url", u)
+    if "auto" in b:
+        db.set_setting("backup_auto", bool(b["auto"]))
+    return J({"ok": True})
+
+
+@need_user
+async def home_backup_file(request):
+    from starlette.responses import FileResponse
+    from . import backup
+    name = request.path_params["name"]
+    if not re.fullmatch(r"backup-completo-[\d_-]+\.zip", name):
+        return J({"error": "arquivo inválido"}, 400)
+    f = backup.OUT / name
+    if not f.exists():
+        return J({"error": "não encontrado"}, 404)
+    return FileResponse(f, filename=name, media_type="application/zip")
 
 
 @need_user
@@ -816,6 +874,33 @@ def _ext_tasks(s, pages, groups, fb, advance=False):
 
 REVIEW_SITES = {"idealista.com": "https://www.idealista.com/", "milanuncios.com": "https://www.milanuncios.com/",
                 "wallapop.com": "https://es.wallapop.com/"}
+CHECK_SITES = {**REVIEW_SITES, "fotocasa.es": "https://www.fotocasa.es/es/", "habitaclia.com": "https://www.habitaclia.com/"}
+
+
+def check_tasks(batch=8):
+    """SERVIA Home, checagem diária: reabre TODOS os anúncios no ar (com telefone e de terceiros) para ver se ainda
+    estão publicados; o que saiu do ar vai para 'Em revisão' e some para o cliente. Facebook não dá para checar."""
+    rows = db.query("SELECT id, url, platform FROM opportunities WHERE COALESCE(module,'servicos')='home' "
+                    "AND url LIKE 'http%' AND COALESCE(status,'nova') NOT IN ('arquivada','alugada','alugada_auto','revisao') "
+                    "ORDER BY COALESCE(reviewed_at,''), id")
+    by = {}
+    for r in rows:
+        site = next((k for k in CHECK_SITES if k in (r["platform"] or "") or k in (r["url"] or "")), None)
+        if site:
+            by.setdefault(site, []).append({"id": r["id"], "url": r["url"]})
+    groups = []
+    for site, lst in by.items():
+        groups.append([(site, lst[i:i + batch]) for i in range(0, len(lst), batch)])
+    tasks = []
+    # alterna os sites (idealista, wallapop, fotocasa, ...) para nenhum site receber muitas visitas seguidas
+    while any(groups):
+        for g in groups:
+            if g:
+                site, part = g.pop(0)
+                tasks.append({"type": "page", "key": f"k:{site}:{part[0]['id']}", "module": "home", "url": CHECK_SITES[site],
+                              "name": f"Checagem {site} ({len(part)})", "scroll_rounds": 0,
+                              "city": "__review__:" + json.dumps(part), "strict": False, "cities": None})
+    return tasks
 
 
 def review_tasks(batch=8):
@@ -856,8 +941,10 @@ def apply_review(items):
             n_gone += 1
         db.update("opportunities", oid, upd)
         if it.get("images") and not it.get("gone"):
-            save_images(oid, it["images"])
-            n_img += 1
+            cur = db.one("SELECT images FROM opportunities WHERE id=?", (oid,))
+            if not cur or not db.jload(cur.get("images"), []):    # checagem diária: só baixa se ainda não tem foto
+                save_images(oid, it["images"])
+                n_img += 1
     if n_gone:
         db.log("info", "home", f"Revisão: {n_gone} anúncio(s) saíram do ar e foram para 'Em revisão'")
     return {"fetched": len(items), "new": 0, "merged": 0, "updated": n_img, "known": 0, "discarded": 0, "review_gone": n_gone}
@@ -935,11 +1022,14 @@ def _build_tasks(s, advance):
     wa = [w for w in wa if w["module"] in mods]
     fb = _ext_source("facebook")
     tasks = _ext_tasks(s, pages, groups, fb, advance) + wa
-    if config.IS_HOME:
+    if config.IS_HOME and s.get("round_kind") == "check":
+        tasks = check_tasks()          # rodada de checagem: só confere se os anúncios ainda estão no ar
+    elif config.IS_HOME:
         tasks = review_tasks() + tasks
+    if config.IS_HOME:
         for t in tasks:
             t["module"] = "home"
-            t["known_stop"] = 0 if str(t.get("key", "")).startswith("r:") else int(s.get("home_known_stop", 10))
+            t["known_stop"] = 0 if str(t.get("key", "")).startswith(("r:", "k:")) else int(s.get("home_known_stop", 10))
             t["max_details"] = int(t["max_details"]) if "max_details" in t else int(s.get("home_max_details", 40))
     return tasks
 
@@ -1183,6 +1273,10 @@ routes = [
     Route("/api/home/run_now", home_run_now, methods=["POST"]),
     Route("/api/home/review_now", home_review_now, methods=["POST"]),
     Route("/api/home/captcha_clear", home_captcha_clear, methods=["POST"]),
+    Route("/api/home/backups", home_backups),
+    Route("/api/home/backup_now", home_backup_now, methods=["POST"]),
+    Route("/api/home/backup_config", home_backup_config, methods=["POST"]),
+    Route("/api/home/backups/{name}", home_backup_file),
     Route("/api/home/media_test", home_media_test, methods=["POST"]),
     Route("/api/home/add_platforms", home_add_platforms, methods=["POST"]),
     Route("/api/mode", mode),

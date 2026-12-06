@@ -54,6 +54,9 @@ async def lifespan(app):
         import threading
         from . import media
         threading.Thread(target=media.shrink_all, daemon=True).start()   # fotos antigas mais leves (uma vez)
+        from . import backup
+        db.set_setting("backup_running", False)
+        backup.start()                     # backup completo todo dia às 6h (Espanha) + envio para o Drive
     yield
     ENGINE.shutdown()
 

@@ -243,8 +243,10 @@ class Engine:
         db.set_setting("last_retention_run", db.now_iso())
 
     # ---- SERVIA Home: uma rodada completa em cada horário (9h, 15h, 20h da Espanha)
-    def start_round(self, why="manual"):
-        """Começa UMA rodada: a extensão lê todas as páginas e grupos e, no fim, o robô volta a esperar o próximo horário."""
+    def start_round(self, why="manual", kind="busca"):
+        """Começa UMA rodada: a extensão lê todas as páginas e grupos e, no fim, o robô volta a esperar o próximo horário.
+        kind="check": rodada de checagem (só confere se os anúncios ainda estão no ar)."""
+        db.set_setting("round_kind", kind)
         db.set_setting("ext_pending", [])
         db.set_setting("round_built", False)
         db.set_setting("round_once", True)
@@ -254,6 +256,7 @@ class Engine:
         db.log("info", "motor", f"Rodada iniciada ({why})")
 
     def finish_round(self):
+        db.set_setting("round_kind", "busca")
         db.set_setting("round_once", False)
         db.set_setting("round_built", False)
         db.set_setting("engine_state", "parado")
@@ -279,11 +282,35 @@ class Engine:
             # vale até 2 h depois do horário (servidor reiniciou, etc.)
             if slot <= now < slot + timedelta(hours=2) and (last or "") < key:
                 db.set_setting("last_scheduled_slot", key)
+                if db.get_setting("engine_state") == "rodando" and db.get_setting("round_kind") == "check":
+                    # a busca tem prioridade: a checagem para aqui e continua amanhã de onde parou
+                    db.log("info", "motor", f"Horário {t}: checagem interrompida para começar a busca")
+                    self.finish_round()
                 if db.get_setting("engine_state") == "rodando":
                     db.log("info", "motor", f"Horário {t}: a rodada anterior ainda está em andamento")
                     return
                 self.start_round(f"horário {t}")
                 return
+
+    def _check_tick(self):
+        """Checagem diária (ex.: 7h da Espanha): confere se os anúncios ainda estão no ar. Desligada até ativar."""
+        from .dates import now_local
+        if not db.get_setting("home_check_enabled", False):
+            return
+        t = db.get_setting("home_check_time") or "07:00"
+        try:
+            h, m = [int(x) for x in str(t).split(":")[:2]]
+        except ValueError:
+            return
+        now = now_local()
+        slot = now.replace(hour=h, minute=m, second=0, microsecond=0)
+        key = slot.strftime("%Y-%m-%d %H:%M")
+        if slot <= now < slot + timedelta(hours=2) and (db.get_setting("last_check_slot") or "") < key:
+            db.set_setting("last_check_slot", key)
+            if db.get_setting("engine_state") == "rodando":
+                db.log("info", "motor", f"Checagem das {t}: o robô está buscando; a checagem fica para amanhã")
+                return
+            self.start_round(f"checagem das {t}", kind="check")
 
     def next_slot(self):
         from .dates import now_local
@@ -305,6 +332,7 @@ class Engine:
             if config.IS_HOME:
                 try:
                     self._schedule_tick()
+                    self._check_tick()
                 except Exception as e:
                     db.log("error", "motor", "Erro no agendamento", repr(e))
             state = db.get_setting("engine_state", "parado")

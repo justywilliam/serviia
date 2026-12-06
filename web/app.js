@@ -61,7 +61,8 @@ async function setupMode() {
   const auto = $('#nav a[data-v="automation"]'); if (auto) auto.textContent = "Grupos do Facebook";
   const homeLink = $('#nav a[href="/home"]'); if (homeLink) { homeLink.href = "/admin/anuncios"; homeLink.textContent = "🏠 Anúncios encontrados →"; }
   $('#nav a[data-v="dashboard"]').insertAdjacentHTML("afterend", `<a data-v="clientes">Clientes <span id="pendBadge" class="pill"></span></a>
-    <a data-v="alugados">Avisos de alugado <span id="rentBadge" class="pill"></span></a>`);
+    <a data-v="alugados">Avisos de alugado <span id="rentBadge" class="pill"></span></a>
+    <a data-v="backup">💾 Backup</a>`);
   $('#nav').insertAdjacentHTML("beforeend", `<a href="/" target="_blank" style="font-weight:600">👤 Painel do cliente ↗</a>`);
 }
 async function boot() {
@@ -614,6 +615,66 @@ VIEWS.alugados = async () => {
     await api(`/home/opp/${b.dataset.id}/status`, {method: "POST", body: {status: b.dataset.st, clear_reports: b.dataset.st === "nova"}});
     toast("Feito"); VIEWS.alugados(); refreshBadge();
   };
+};
+
+/* ------------------------------------------------------------ SERVIA Home: backup do sistema inteiro */
+VIEWS.backup = async () => {
+  const d = await api("/home/backups");
+  const mb = n => (n / 1048576).toFixed(1).replace(".", ",") + " MB";
+  const dl = d.drive_last;
+  view.innerHTML = `<div class="head"><div><h1>Backup do sistema inteiro</h1><p class="muted">Código, configurações, senhas (.env), banco do SERVIA Home,
+    banco do SERVIA Serviços e as fotos — tudo o que precisa para recomeçar num servidor novo se este pifar.</p></div></div>
+  <div class="panel">
+    <h3 style="margin-top:0">1. Backup no seu computador</h3>
+    <p><button class="btn primary" id="bkNow" ${d.running ? "disabled" : ""}>${d.running ? "⏳ Fazendo backup..." : "💾 Fazer backup agora"}</button>
+      <span class="muted">Leva 1–3 minutos. Depois clique em <b>Baixar</b> na lista abaixo.</span></p>
+    ${table([["Backup", r => `<b>${esc(r.name)}</b>`], ["Data", r => esc(r.at.replace("T", " "))], ["Tamanho", r => mb(r.size)],
+      ["", r => `<a class="btn sm" href="/api/home/backups/${encodeURIComponent(r.name)}" download>⬇️ Baixar</a>`]], d.items,
+      "Nenhum backup ainda. Clique em \"Fazer backup agora\".")}
+    <p class="muted">O servidor guarda as últimas 7 cópias. Backup automático: <b>todo dia às ${esc(d.time)}</b> (horário da Espanha)
+      — <label><input type="checkbox" id="bkAuto" ${d.auto ? "checked" : ""}> ligado</label></p>
+  </div>
+  <div class="panel">
+    <h3 style="margin-top:0">2. Cópia online no Google Drive</h3>
+    <p>Situação: ${d.drive_url ? (dl ? (dl.ok ? `✅ último envio ${esc((dl.at || "").slice(0, 16).replace("T", " "))} (${dl.parts} parte(s))` : `❌ falhou: ${esc(dl.error || "")}`) : "ligado, ainda sem envio") : "<b>não configurado</b>"}</p>
+    <p>Pasta no Drive: <b>claude / SERVIA Home Backup / Backup do sistema inteiro</b> — cada backup numa pasta com a data e a hora; ficam os 7 últimos.</p>
+    <details ${d.drive_url ? "" : "open"}><summary><b>Como ligar (uma vez só, 5 minutos)</b></summary>
+      <ol>
+        <li>Abra <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> com a sua conta Google e clique em <b>Novo projeto</b>.</li>
+        <li>Apague o que estiver escrito, clique em <b>Copiar código</b> aqui embaixo e cole lá. Salve (💾).</li>
+        <li>Escolha a função <b>testar</b> no topo e clique em <b>▶ Executar</b>. O Google vai pedir permissão: clique em <b>Revisar permissões</b> → sua conta → <b>Avançado</b> → <b>Acessar (não seguro)</b> → <b>Permitir</b>. (É o seu próprio script.)</li>
+        <li>Clique em <b>Implantar → Nova implantação</b> → engrenagem ⚙️ → <b>App da Web</b>. Em "Executar como": <b>Eu</b>. Em "Quem pode acessar": <b>Qualquer pessoa</b>. Clique em <b>Implantar</b>.</li>
+        <li>Copie o <b>URL do app da Web</b> (começa com https://script.google.com/macros/...) e cole aqui embaixo. Clique em <b>Salvar</b>.</li>
+      </ol>
+      <p><button class="btn sm" id="bkCopy">📋 Copiar código</button></p>
+      <textarea id="bkScript" readonly style="width:100%;height:140px;font:12px monospace">${esc(d.script)}</textarea>
+    </details>
+    <p style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><input id="bkUrl" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(d.drive_url)}" style="flex:1;min-width:280px">
+      <button class="btn" id="bkSave">Salvar</button>
+      ${d.drive_url ? `<button class="btn" id="bkSend" ${d.running ? "disabled" : ""}>☁️ Fazer backup e enviar agora</button>` : ""}</p>
+  </div>
+  <div class="panel">
+    <h3 style="margin-top:0">Checagem diária dos anúncios</h3>
+    <p>Às <b>${esc(d.check_time)}</b> (Espanha) o robô confere se os anúncios ainda estão no ar e tira do site os que saíram.
+      Situação: <b>${d.check_enabled ? "ligada" : "desligada (ativar junto com as rodadas)"}</b>.</p>
+  </div>`;
+  const refresh = () => setTimeout(() => VIEWS.backup(), 400);
+  $("#bkNow").onclick = async () => { await api("/home/backup_now", {method: "POST", body: {drive: false}}); toast("Backup começou — leva 1 a 3 minutos"); poll(); refresh(); };
+  if ($("#bkSend")) $("#bkSend").onclick = async () => { await api("/home/backup_now", {method: "POST", body: {drive: true}}); toast("Backup começou e vai para o Drive"); poll(); refresh(); };
+  $("#bkAuto").onchange = async e => { await api("/home/backup_config", {method: "POST", body: {auto: e.target.checked}}); toast("Salvo"); };
+  $("#bkSave").onclick = async () => {
+    try { await api("/home/backup_config", {method: "POST", body: {drive_url: $("#bkUrl").value}}); toast("Salvo"); refresh(); }
+    catch (e) { toast(e.message || "Link inválido"); }
+  };
+  $("#bkCopy").onclick = async () => { try { await navigator.clipboard.writeText(d.script); } catch { $("#bkScript").select(); document.execCommand("copy"); } toast("Código copiado"); };
+  function poll() {
+    const t = setInterval(async () => {
+      if (!location.hash.includes("backup") && document.querySelector("#bkNow") == null) return clearInterval(t);
+      const x = await api("/home/backups");
+      if (!x.running) { clearInterval(t); VIEWS.backup(); }
+    }, 5000);
+  }
+  if (d.running) poll();
 };
 
 window.closeModal = closeModal;

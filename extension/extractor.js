@@ -270,7 +270,16 @@
   // anúncio que saiu do ar (alugado/retirado)
   function isGone(doc) {
     const t = (doc.body ? doc.body.innerText : "").slice(0, 4000);
-    return /(este anuncio ya no est[aá] (publicado|disponible)|anuncio (desactivado|eliminado|no disponible|caducado)|ya no est[aá] disponible|this (listing|ad) is no longer available|p[aá]gina no encontrada|no hemos encontrado (el|este) anuncio)/i.test(t);
+    if (/(este anuncio ya no est[aá] (publicado|disponible)|anuncio (desactivado|eliminado|no disponible|caducado)|ya no est[aá] disponible|this (listing|ad) is no longer available|p[aá]gina no encontrada|no hemos encontrado (el|este) anuncio|este anuncio ya no existe|anuncio no encontrado|ya no est[aá] activo|este producto ya no est[aá] disponible)/i.test(t)) return true;
+    return false;
+  }
+  // o portal mandou para outra página (o anúncio não existe mais): idealista /inmueble/ID, fotocasa/habitaclia com o mesmo número
+  function movedAway(url, doc) {
+    try {
+      const want = (url.match(/\/(\d{6,})(?:[\/_.?-]|$)/) || [])[1];
+      if (!want || !/idealista|fotocasa|habitaclia/.test(url)) return false;
+      return !(doc.location.href || "").includes(want);
+    } catch { return false; }
   }
   async function detail(url, dopts = {}) {
     const click = dopts.click !== false;     // revisão de fotos: não clica em nada, só lê
@@ -290,14 +299,14 @@
         let phones = phonesIn(doc);
         for (let i = 0; i < 3 && !phones.length && btns.length; i++) { await sleep(700); phones = phonesIn(doc); }
         const ip = /idealista\./.test(location.hostname) ? idealistaPhotos(doc) : [];
-        return {phones, text: detailText(doc), name: detailName(doc), seller: detailSeller(doc), images: ip.length ? ip : photosIn(doc.querySelector("main") || doc.body), gone: isGone(doc)};
+        return {phones, text: detailText(doc), name: detailName(doc), seller: detailSeller(doc), images: ip.length ? ip : photosIn(doc.querySelector("main") || doc.body), gone: isGone(doc) || movedAway(url, doc)};
       } catch (e) { /* cai no modo sem clique */ } finally { f.remove(); }
     }
     try {   // o site não deixa abrir dentro da página: lê o HTML (pega número se já estiver visível)
       const html = await (await fetch(url, {credentials: "include"})).text();
       const doc = new DOMParser().parseFromString(html, "text/html");
       const ip = /idealista\./.test(location.hostname) ? idealistaPhotos(doc) : [];
-      return {phones: phonesIn(doc), text: detailText(doc), name: detailName(doc), seller: detailSeller(doc), images: ip.length ? ip : photosIn(doc.body), gone: isGone(doc)};
+      return {phones: phonesIn(doc), text: detailText(doc), name: detailName(doc), seller: detailSeller(doc), images: ip.length ? ip : photosIn(doc.body), gone: isGone(doc) || movedAway(url, doc)};
     } catch { return null; }
   }
   const PROV_PAREN = /\(\s*(madrid|barcelona|valencia|malaga|sevilla|alicante|alacant|murcia|zaragoza|granada|baleares|illes balears|islas baleares|balears)\s*\)/g;

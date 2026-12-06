@@ -157,3 +157,15 @@ def test_client_months_and_expiry():
     assert clientes.effective_status({"status": "aprobado", "expires_at": past}) == "vencido"
     assert clientes.effective_status({"status": "aprobado", "expires_at": fut}) == "aprobado"
     assert clientes.effective_status({"status": "pendiente", "expires_at": None}) == "pendiente"
+
+
+def test_check_round_only_checks(home_mode):
+    from app import api
+    from app.engine import ENGINE
+    db.insert("opportunities", {"module": "home", "status": "nova", "url": "https://www.idealista.com/inmueble/12345678/",
+                                "platform": "idealista.com", "text": "piso", "discovered_at": db.now_iso()})
+    ENGINE.start_round("teste", kind="check")
+    tasks = api._build_tasks(db.all_settings(), True)
+    assert tasks and all(t["key"].startswith("k:") and t["known_stop"] == 0 for t in tasks)
+    ENGINE.finish_round()
+    assert db.get_setting("round_kind") == "busca"
