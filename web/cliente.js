@@ -576,9 +576,40 @@ const prettyTel = p => { const d = (p || "").replace(/[^\d+]/g, ""); const m = d
 function photos(o) {
   const imgs = (o.images || []).slice(0, 2);
   if (!imgs.length) return `<div class="ph-empty">?</div><div class="ph-note">${esc(t(o.third_party ? "foto_sin_ter" : "foto_sin"))}</div>`;
-  return `<div class="ph ph${imgs.length}">${imgs.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" loading="lazy" alt="" onerror="this.parentNode.remove()"></a>`).join("")}</div>
+  // uma foto por vez, no mesmo quadro; as setinhas (ou tocar na foto) passam para a próxima
+  const nav = imgs.length > 1 ? `<button type="button" class="ph-prev" data-ph="-1" aria-label="Anterior">‹</button>
+      <button type="button" class="ph-next" data-ph="1" aria-label="Siguiente">›</button><span class="ph-count">1/${imgs.length}</span>` : "";
+  return `<div class="ph" data-i="0">${imgs.map((u, i) => `<img class="${i ? "" : "on"}" src="${esc(u)}" loading="lazy" alt="" draggable="false" onerror="phBroken(this)">`).join("")}${nav}</div>
     <div class="ph-note">${esc(t(o.third_party ? "foto_sin_ter" : "foto_con"))}</div>`;
 }
+function phShow(box, step) {
+  const imgs = [...box.querySelectorAll("img")]; if (!imgs.length) return;
+  const i = ((+box.dataset.i || 0) + step + imgs.length) % imgs.length;
+  box.dataset.i = i;
+  imgs.forEach((im, k) => im.classList.toggle("on", k === i));
+  const c = box.querySelector(".ph-count"); if (c) c.textContent = `${i + 1}/${imgs.length}`;
+}
+window.phBroken = img => {
+  const box = img.closest(".ph"); img.remove();
+  const imgs = box.querySelectorAll("img");
+  if (imgs.length < 2) box.querySelectorAll(".ph-prev,.ph-next,.ph-count").forEach(e => e.remove());
+  if (!imgs.length) { box.outerHTML = `<div class="ph-empty">?</div>`; return; }
+  box.dataset.i = -1; phShow(box, 1);
+};
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-ph]");
+  if (b) { e.preventDefault(); phShow(b.closest(".ph"), +b.dataset.ph); return; }
+  const im = e.target.closest(".ph img");
+  if (im) phShow(im.closest(".ph"), 1);
+});
+// no celular: arrastar a foto para o lado também passa
+let phX = null;
+document.addEventListener("touchstart", e => { if (e.target.closest(".ph")) phX = e.touches[0].clientX; }, {passive: true});
+document.addEventListener("touchend", e => {
+  const box = e.target.closest(".ph"); if (!box || phX == null) return;
+  const dx = e.changedTouches[0].clientX - phX; phX = null;
+  if (Math.abs(dx) > 40) phShow(box, dx < 0 ? 1 : -1);
+}, {passive: true});
 function card(o) {
   const tel = (o.phone || "").replace(/[^\d+]/g, "");
   const name = o.author_name || t("propietario");

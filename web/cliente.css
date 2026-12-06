@@ -326,9 +326,6 @@ details p { color: var(--muted); margin: 10px 0 0; }
 @media (min-width: 900px) {
   .grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .ad { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 22px; align-items: start; padding: 18px; }
-  .ad-media .ph { grid-template-columns: 1fr 1fr; }
-  .ad-media .ph1 { grid-template-columns: 1fr; }
-  .ad-media .ph a, .ad-media .ph-empty { aspect-ratio: 1 / 1; }
   .ad-media .ph-empty { aspect-ratio: 4 / 3; }
 }
 @media (max-width: 899px) {
@@ -341,3 +338,13 @@ details p { color: var(--muted); margin: 10px 0 0; }
 .form .hint { font-weight: 400; color: var(--muted); font-size: 12.5px; }
 .tel-row > * { min-width: 0; width: 100%; }
 .tel-row { grid-template-columns: 104px minmax(0, 1fr); }
+
+/* fotos: um quadro só, uma foto por vez, com setinhas */
+.ph { position: relative; display: block; aspect-ratio: 4 / 3; border-radius: 12px; overflow: hidden; background: var(--bg); user-select: none; }
+.ph img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .25s; cursor: pointer; }
+.ph img.on { opacity: 1; }
+.ph-prev, .ph-next { position: absolute; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border-radius: 50%; border: 0;
+  background: rgba(255,255,255,.92); color: var(--navy); font-size: 26px; line-height: 1; font-weight: 700; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0,0,0,.18); display: flex; align-items: center; justify-content: center; padding: 0 0 3px; }
+.ph-prev { left: 8px; } .ph-next { right: 8px; }
+.ph-count { position: absolute; right: 8px; bottom: 8px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; font-weight: 700; border-radius: 20px; padding: 2px 9px; }
