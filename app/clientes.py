@@ -337,12 +337,13 @@ async def listings(request):
         r["ciudad"] = city_label(loc)
         r["images"] = db.jload(r.get("images"), []) or []
         # anúncio com telefone vindo de portal com marca d'água (idealista): mostra a imagem da cidade com a logo SERVIA Home
-        if not r.get("third_party") and "idealista" in (r.get("platform") or ""):
-            if loc in LOGO_OVER_CITIES and r["images"]:
-                r["logo_over"] = True       # teste: fotos reais com a logo SERVIA Home por cima, no meio
-            else:
-                r["images"] = [city_image(loc)]
-                r["illus"] = True
+        if not r.get("third_party") and loc in LOGO_OVER_CITIES and r["images"]:
+            # teste: fotos reais com a logo SERVIA Home no meio, em TODOS os sites (Wallapop também traz fotos
+            # copiadas do idealista ou com marca de empresa, sempre no centro da foto)
+            r["logo_over"] = True
+        elif not r.get("third_party") and "idealista" in (r.get("platform") or ""):
+            r["images"] = [city_image(loc)]
+            r["illus"] = True
         if not r.get("third_party"):
             r["url"] = None           # anúncio com telefone: o cliente não vê o link de origem
         # o cliente não vê há quanto tempo foi publicado (evita corrida ao mesmo proprietário)
