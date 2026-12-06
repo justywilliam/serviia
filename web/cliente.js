@@ -29,7 +29,7 @@ const T = {
     hace_min: n => `hace ${n} min`, hace_h: n => `hace ${n} h`, ayer: "ayer", hace_d: n => `hace ${n} días`, sin_fecha: "fecha no indicada",
     e_credenciales: "Correo o contraseña incorrectos.", e_bloqueado: "Tu cuenta está bloqueada. Contáctanos.",
     e_email_existe: "Ya existe una cuenta con este correo. Entra con tu contraseña.", e_demasiados: "Demasiados intentos. Espera unos minutos.",
-    e_nombre: "Escribe tu nombre y apellidos.", e_email: "Correo no válido.", e_tel: "Teléfono no válido.",
+    e_nombre: "Escribe tu nombre y apellidos.", e_email: "Correo no válido.", e_tel: "Teléfono no válido.", codigo: "Código de invitación (opcional)", e_codigo: "Código de invitación no válido.",
     e_pass: "La contraseña no cumple los requisitos.", e_pass2: "Las contraseñas no coinciden.", e_gen: "Algo ha fallado. Inténtalo de nuevo.",
     aun_pendiente: "Tu cuenta sigue en revisión.",
     como_t: "Cómo funciona",
@@ -138,7 +138,7 @@ const T = {
     hace_min: n => `há ${n} min`, hace_h: n => `há ${n} h`, ayer: "ontem", hace_d: n => `há ${n} dias`, sin_fecha: "data não informada",
     e_credenciales: "E-mail ou senha incorretos.", e_bloqueado: "Sua conta está bloqueada. Fale conosco.",
     e_email_existe: "Já existe uma conta com este e-mail. Entre com sua senha.", e_demasiados: "Muitas tentativas. Espere alguns minutos.",
-    e_nombre: "Escreva seu nome e sobrenome.", e_email: "E-mail inválido.", e_tel: "Telefone inválido.",
+    e_nombre: "Escreva seu nome e sobrenome.", e_email: "E-mail inválido.", e_tel: "Telefone inválido.", codigo: "Código de convite (opcional)", e_codigo: "Código de convite inválido.",
     e_pass: "A senha não cumpre os requisitos.", e_pass2: "As senhas não são iguais.", e_gen: "Algo deu errado. Tente de novo.",
     aun_pendiente: "Sua conta ainda está em análise.",
     como_t: "Como funciona",
@@ -247,7 +247,7 @@ const T = {
     hace_min: n => `${n} min ago`, hace_h: n => `${n} h ago`, ayer: "yesterday", hace_d: n => `${n} days ago`, sin_fecha: "date not given",
     e_credenciales: "Wrong email or password.", e_bloqueado: "Your account is blocked. Please contact us.",
     e_email_existe: "An account with this email already exists. Log in with your password.", e_demasiados: "Too many attempts. Please wait a few minutes.",
-    e_nombre: "Enter your first and last name.", e_email: "Invalid email.", e_tel: "Invalid phone number.",
+    e_nombre: "Enter your first and last name.", e_email: "Invalid email.", e_tel: "Invalid phone number.", codigo: "Invitation code (optional)", e_codigo: "Invalid invitation code.",
     e_pass: "The password doesn't meet the requirements.", e_pass2: "Passwords don't match.", e_gen: "Something went wrong. Please try again.",
     aun_pendiente: "Your account is still under review.",
     como_t: "How it works",
@@ -473,11 +473,11 @@ $$(".tab").forEach(b => b.onclick = () => {
   $("#fLogin").classList.toggle("hidden", b.dataset.tab !== "login");
   $("#fReg").classList.toggle("hidden", b.dataset.tab !== "reg");
 });
-const ERR = {credenciales: "e_credenciales", bloqueado: "e_bloqueado", rechazado: "e_rechazado", email_existe: "e_email_existe", demasiados_intentos: "e_demasiados"};
+const ERR = {credenciales: "e_credenciales", bloqueado: "e_bloqueado", rechazado: "e_rechazado", email_existe: "e_email_existe", demasiados_intentos: "e_demasiados", codigo_invalido: "e_codigo"};
 $("#fLogin").onsubmit = async e => {
   e.preventDefault();
   const f = new FormData(e.target);
-  const r = await api("/login", {method: "POST", body: {email: f.get("email"), password: f.get("password")}});
+  const r = await api("/login", {method: "POST", body: {email: f.get("email"), password: f.get("password"), codigo: (f.get("codigo") || "").trim()}});
   $("#loginErr").textContent = r.ok ? "" : t(ERR[r.d.error] || "e_gen");
   if (r.ok) boot();
 };
@@ -507,7 +507,7 @@ $("#fReg").onsubmit = async e => {
   if ((f.get("nombre") || "").trim().split(/\s+/).length < 2) return err.textContent = t("e_nombre");
   if (pwProblems(f.get("password")).length) return err.textContent = t("e_pass");
   if (f.get("password") !== f.get("password2")) return err.textContent = t("e_pass2");
-  const r = await api("/register", {method: "POST", body: {nombre: f.get("nombre"), telefono: fullTel(f.get("pais"), f.get("telefono")), email: f.get("email"), password: f.get("password")}});
+  const r = await api("/register", {method: "POST", body: {nombre: f.get("nombre"), telefono: fullTel(f.get("pais"), f.get("telefono")), email: f.get("email"), password: f.get("password"), codigo: (f.get("codigo") || "").trim()}});
   if (!r.ok) {
     const fl = r.d.fields || {};
     err.textContent = t(ERR[r.d.error] || (fl.nombre ? "e_nombre" : fl.email ? "e_email" : fl.telefono ? "e_tel" : fl.password ? "e_pass" : "e_gen"));
@@ -519,6 +519,15 @@ $("#fReg").onsubmit = async e => {
 $("#pendCheck").onclick = async () => { await boot(); if (ME && ME.status !== "aprobado") toast(t("aun_pendiente")); };
 $("#logout").onclick = async () => { await api("/logout", {method: "POST"}); ME = null; LAST = null; waTexts(); show("vAuth"); };
 $("#seePrices").onclick = e => { e.preventDefault(); $("#precios").scrollIntoView({behavior: "smooth"}); };
+// convite: código guardado pelo link /invite/CODIGO (60 dias) → campo já preenchido
+(() => {
+  const m = document.cookie.match(/(?:^|; )sh_ref=([^;]+)/);
+  if (m) $("#fReg [name=codigo]").value = decodeURIComponent(m[1]);
+  if (/[?&]registro=1/.test(location.search)) {
+    $('.tab[data-tab="reg"]').click();
+    history.replaceState(null, "", location.pathname);
+  }
+})();
 $("#ctaReg").onclick = e => { e.preventDefault(); scrollTo({top: 0, behavior: "smooth"}); $('.tab[data-tab="reg"]').click(); };
 
 /* ---------------- filtros ---------------- */

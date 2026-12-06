@@ -29,6 +29,11 @@ SCHEMA = [
     """CREATE TABLE IF NOT EXISTS rental_reports (
       id {PK}, opportunity_id BIGINT NOT NULL, client_id BIGINT NOT NULL, at TEXT, UNIQUE(opportunity_id, client_id))""",
 ]
+REF_SCHEMA = """CREATE TABLE IF NOT EXISTS referrers (
+      id {PK}, name TEXT NOT NULL, email TEXT, code TEXT NOT NULL UNIQUE, active INTEGER DEFAULT 1,
+      points INTEGER DEFAULT 0, total INTEGER DEFAULT 0, last_reset_at TEXT, created_at TEXT)"""
+REF_COOKIE = "sh_ref"
+REF_DAYS = 60
 REF_BASE = 11000          # código que o cliente vê: Ref. 11000 + id
 HIDDEN = ("arquivada", "alugada", "alugada_auto", "revisao")   # anúncios que o cliente não vê mais
 
@@ -40,12 +45,14 @@ def ref_of(oid):
 def init_schema():
     with db.connect() as con:
         cur = con.cursor()
-        for stmt in SCHEMA:
+        for stmt in SCHEMA + [REF_SCHEMA]:
             cur.execute(stmt.format(PK=db.PK))
     for m in ("ALTER TABLE clients ADD COLUMN expires_at TEXT", "ALTER TABLE clients ADD COLUMN plan_months INTEGER",
               "ALTER TABLE opportunities ADD COLUMN images TEXT",          # fotos escolhidas (até 2), servidas por /media
               "ALTER TABLE opportunities ADD COLUMN third_party INTEGER",  # 1 = sem telefone: vai para "Anuncios de terceros"
-              "ALTER TABLE opportunities ADD COLUMN reviewed_at TEXT"):    # revisão de fotos/anúncio ainda no ar
+              "ALTER TABLE opportunities ADD COLUMN reviewed_at TEXT",
+              "ALTER TABLE clients ADD COLUMN referrer_id INTEGER",       # indicador (convite) que trouxe o cliente
+              "ALTER TABLE clients ADD COLUMN ref_counted INTEGER"):      # 1 = já somou ponto ao indicador (só na 1ª aprovação)
         try:
             with db.connect() as con:
                 con.cursor().execute(m)
@@ -214,14 +221,21 @@ async def register(request):
     probs = password_problems(pw)
     if probs:
         errs["password"] = probs
+    ref = None
+    code = norm_code(b.get("codigo"))
+    if code:
+        ref = db.one("SELECT id FROM referrers WHERE code=? AND active=1", (code,))
+        if not ref:
+            errs["codigo"] = "codigo_invalido"
     if errs:
-        return J({"error": "datos_invalidos", "fields": errs}, 400)
+        return J({"error": "codigo_invalido" if list(errs) == ["codigo"] else "datos_invalidos", "fields": errs}, 400)
     if db.one("SELECT id FROM clients WHERE email=?", (email,)):
         _fail(ip)
         return J({"error": "email_existe"}, 409)
     cid = db.insert("clients", {"name": name, "email": email, "phone": phone, "password_hash": auth.hash_password(pw),
-                                "status": "pendiente", "created_at": db.now_iso()})
-    db.log("info", "clientes", f"Novo cadastro de cliente: {name} ({email}) — aguardando aprovação")
+                                "status": "pendiente", "created_at": db.now_iso(),
+                                "referrer_id": ref["id"] if ref else None})
+    db.log("info", "clientes", f"Novo cadastro de cliente: {name} ({email}){' — convite ' + code if ref else ''} — aguardando aprovação")
     return _with_cookie({"ok": True, "status": "pendiente"}, _new_session(cid))
 
 
@@ -433,8 +447,9 @@ async def admin_preview(request):
 async def admin_list(request):
     if not _admin(request):
         return J({"error": "sem permissão"}, 403)
-    rows = db.query("SELECT id, name, phone, email, status, notes, created_at, approved_at, last_login, expires_at, plan_months "
-                    "FROM clients WHERE email != 'vista-previa@servia.local' ORDER BY CASE status WHEN 'pendiente' THEN 0 WHEN 'aprobado' THEN 1 ELSE 2 END, id DESC")
+    rows = db.query("SELECT c.id, c.name, c.phone, c.email, c.status, c.notes, c.created_at, c.approved_at, c.last_login, "
+                    "c.expires_at, c.plan_months, r.name AS ref_name, r.code AS ref_code "
+                    "FROM clients c LEFT JOIN referrers r ON r.id=c.referrer_id WHERE c.email != 'vista-previa@servia.local' ORDER BY CASE c.status WHEN 'pendiente' THEN 0 WHEN 'aprobado' THEN 1 ELSE 2 END, c.id DESC")
     for r in rows:
         r["status"] = effective_status(r)
     return J({"items": rows, "default_months": int(db.get_setting("client_default_months", 2) or 2)})
@@ -469,6 +484,11 @@ async def admin_item(request):
             upd["plan_months"] = months
             if c["status"] != "aprobado" or not c.get("approved_at"):
                 upd["approved_at"] = db.now_iso()
+            if c.get("referrer_id") and not c.get("ref_counted"):
+                # 1ª aprovação de um cliente indicado: +1 ponto para o indicador (renovação não conta de novo)
+                upd["ref_counted"] = 1
+                db.execute("UPDATE referrers SET points=COALESCE(points,0)+1, total=COALESCE(total,0)+1 WHERE id=?",
+                           (c["referrer_id"],))
         if b["status"] in ("bloqueado", "rechazado"):
             db.execute("DELETE FROM client_sessions WHERE client_id=?", (cid,))
     if "notes" in b:
@@ -510,11 +530,88 @@ async def admin_opp_status(request):
     return J({"ok": True})
 
 
+
+# ---------------------------------------------------------------- convites (indicadores)
+def norm_code(v):
+    """Código do indicador: só letras, números, _ e -; maiúscula/minúscula tanto faz."""
+    return re.sub(r"[^A-Z0-9_-]", "", str(v or "").upper())[:40]
+
+
+async def invite(request):
+    """serviahome.com/invite/CODIGO → guarda o código por 60 dias e abre o cadastro já preenchido."""
+    code = norm_code(request.path_params["code"])
+    ok = code and db.one("SELECT id FROM referrers WHERE code=? AND active=1", (code,))
+    r = RedirectResponse("/?registro=1", 303)
+    if ok:
+        r.set_cookie(REF_COOKIE, code, max_age=REF_DAYS * 86400, samesite="lax")
+    return r
+
+
+def _ref_row(r):
+    r["cadastros"] = db.scalar("SELECT COUNT(*) AS n FROM clients WHERE referrer_id=?", (r["id"],))
+    r["link"] = f"https://serviahome.com/invite/{r['code']}"
+    return r
+
+
+async def admin_referrers(request):
+    u = _admin(request)
+    if not u:
+        return J({"error": "sem permissão"}, 403)
+    if request.method == "POST":
+        b = await body(request)
+        name = " ".join((b.get("name") or "").split())[:120]
+        email = (b.get("email") or "").strip().lower()[:160]
+        code = norm_code(b.get("code"))
+        if len(name) < 2:
+            return J({"error": "Escreva o nome do indicador."}, 400)
+        if email and not EMAIL_RE.match(email):
+            return J({"error": "E-mail inválido."}, 400)
+        if len(code) < 3:
+            return J({"error": "O código precisa ter pelo menos 3 letras/números."}, 400)
+        if db.one("SELECT id FROM referrers WHERE code=?", (code,)):
+            return J({"error": f"O código {code} já existe. Escolha outro."}, 409)
+        rid = db.insert("referrers", {"name": name, "email": email, "code": code, "active": 1,
+                                      "points": 0, "total": 0, "created_at": db.now_iso()})
+        db.log("info", "convites", f"Indicador {name} ({code}) criado por {u['username']}")
+        return J({"ok": True, "id": rid})
+    rows = [_ref_row(r) for r in db.query("SELECT * FROM referrers ORDER BY active DESC, name")]
+    return J({"items": rows})
+
+
+async def admin_referrer(request):
+    u = _admin(request)
+    if not u:
+        return J({"error": "sem permissão"}, 403)
+    rid = int(request.path_params["id"])
+    r = db.one("SELECT * FROM referrers WHERE id=?", (rid,))
+    if not r:
+        return J({"error": "não encontrado"}, 404)
+    if request.method == "GET":   # lista de indicados (para print de transparência)
+        rows = db.query("SELECT email, name, status, created_at, approved_at, ref_counted FROM clients "
+                        "WHERE referrer_id=? ORDER BY id", (rid,))
+        return J({"referrer": _ref_row(r), "items": rows})
+    b = await body(request)
+    act = b.get("action")
+    if act == "zerar":
+        db.execute("UPDATE referrers SET points=0, last_reset_at=? WHERE id=?", (db.now_iso(), rid))
+    elif act == "arquivar":
+        db.execute("UPDATE referrers SET active=0 WHERE id=?", (rid,))
+    elif act == "reativar":
+        db.execute("UPDATE referrers SET active=1 WHERE id=?", (rid,))
+    else:
+        return J({"error": "ação inválida"}, 400)
+    db.log("info", "convites", f"Indicador {r['name']} ({r['code']}): {act} por {u['username']} (pontos antes: {r['points']})")
+    return J({"ok": True})
+
+
 routes = [
     Route("/api/c/anuncios/{id:int}/alquilado", report_rented, methods=["POST"]),
     Route("/api/home/reports", admin_reports),
     Route("/api/home/opp/{id:int}/status", admin_opp_status, methods=["POST"]),
     Route("/api/c/register", register, methods=["POST"]),
+    Route("/invite/{code}", invite),
+    Route("/api/convites", admin_referrers, methods=["GET", "POST"]),
+    Route("/api/convites/{id:int}", admin_referrer, methods=["GET", "POST"]),
     Route("/api/c/login", login, methods=["POST"]),
     Route("/api/c/logout", logout, methods=["POST"]),
     Route("/api/c/me", me),

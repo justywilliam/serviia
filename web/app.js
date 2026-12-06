@@ -62,6 +62,7 @@ async function setupMode() {
   const homeLink = $('#nav a[href="/home"]'); if (homeLink) { homeLink.href = "/admin/anuncios"; homeLink.textContent = "🏠 Anúncios encontrados →"; }
   $('#nav a[data-v="dashboard"]').insertAdjacentHTML("afterend", `<a data-v="clientes">Clientes <span id="pendBadge" class="pill"></span></a>
     <a data-v="alugados">Avisos de alugado <span id="rentBadge" class="pill"></span></a>
+    <a data-v="convites">🎟️ Convites</a>
     <a data-v="backup">💾 Backup</a>`);
   $('#nav').insertAdjacentHTML("beforeend", `<a href="/" target="_blank" style="font-weight:600">👤 Painel do cliente ↗</a>`);
 }
@@ -575,6 +576,7 @@ VIEWS.clientes = async () => {
     ["Cadastro", r => fmtDay(r.created_at)], ["Situação", r => tag(...(CLI_ST[r.status] || [r.status, ""]))],
     ["Plano", r => r.plan_months ? `${r.plan_months} ${r.plan_months === 1 ? "mês" : "meses"}` : "—"],
     ["Vence em", r => r.expires_at ? `${fmtDay(r.expires_at)}<br><span class="muted">${daysLeft(r.expires_at)}</span>` : "—"],
+    ["Indicado por", r => r.ref_name ? `${esc(r.ref_name)}<br><span class="muted">${esc(r.ref_code)}</span>` : "—"],
     ["Observação", r => `<span class="muted">${esc(r.notes || "")}</span>`],
     ["", r => `${["pendiente", "rechazado", "bloqueado"].includes(r.status) ? `<button class="btn sm primary" data-ap="${r.id}">Aprovar</button>` : ""}
       ${["aprobado", "vencido"].includes(r.status) ? `<button class="btn sm primary" data-rn="${r.id}">Renovar</button>` : ""}
@@ -678,6 +680,62 @@ VIEWS.backup = async () => {
 };
 
 /* ------------------------------------------------------------ segurança: trocar senha, bloqueio, alertas */
+/* ------------------------------------------------------------ SERVIA Home: convites (indicadores) */
+VIEWS.convites = async () => {
+  const rows = (await api("/convites")).items;
+  const ativos = rows.filter(r => r.active), arq = rows.filter(r => !r.active);
+  const cols = arch => [["Indicador", r => `<b>${esc(r.name)}</b><br><span class="muted">${esc(r.email || "")}</span>`],
+    ["Código / link", r => `<b>${esc(r.code)}</b><br><span class="muted">${esc(r.link)}</span>${arch ? "" : `<br><button class="btn sm" data-cp="${r.id}">📋 Copiar link</button>`}`],
+    ["Cadastros", r => `<b>${r.cadastros}</b>`],
+    ["Pontos", r => `<b style="font-size:1.2em">${r.points}</b>${r.last_reset_at ? `<br><span class="muted">zerado em ${fmtDay(r.last_reset_at)}</span>` : ""}`],
+    ["Total aprovados", r => `<b>${r.total}</b><br><span class="muted">nunca zera</span>`],
+    ["", r => `<button class="btn sm" data-ls="${r.id}">👥 Ver indicados</button>
+      ${arch ? `<button class="btn sm" data-ra="${r.id}">Reativar</button>`
+             : `<button class="btn sm" data-z="${r.id}">Zerar pontos</button> <button class="btn sm" data-ar="${r.id}">Arquivar</button>`}`]];
+  view.innerHTML = `<div class="head"><div><h1>🎟️ Convites</h1><p class="muted">Cadastre quem vai indicar clientes. Cada um ganha um código e um link (serviahome.com/invite/CÓDIGO).
+    Quem entra pelo link já encontra o código preenchido no cadastro (fica guardado 60 dias); quem não usou o link pode digitar o código.
+    Cada cliente indicado que você <b>aprovar</b> soma <b>+1 ponto</b> para o indicador.</p></div><button class="btn primary" id="rfAdd">+ Novo indicador</button></div>
+  ${table(cols(false), ativos, "Nenhum indicador ainda. Clique em “+ Novo indicador”.")}
+  ${arq.length ? `<h3 style="margin-top:24px">Arquivados <span class="muted">(link desativado, números guardados)</span></h3>${table(cols(true), arq)}` : ""}`;
+  $("#rfAdd").onclick = () => {
+    modal(`<h2>Novo indicador</h2>
+      <div class="form" style="display:grid;gap:10px">
+        <label>Nome do indicador<input id="rfName" placeholder="Anderson Silva"></label>
+        <label>E-mail do indicador<input id="rfEmail" type="email" placeholder="anderson@gmail.com"></label>
+        <label>Código (você escolhe)<input id="rfCode" placeholder="ANDERSON10" style="text-transform:uppercase"></label>
+        <p class="muted" id="rfPrev" style="margin:0"></p></div>
+      <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn primary" id="rfOk">Criar</button></div>`);
+    const norm = v => (v || "").toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+    const prev = () => { const c = norm($("#rfCode").value); $("#rfPrev").innerHTML = c ? `Link: <b>serviahome.com/invite/${esc(c)}</b>` : "Só letras, números, _ e -. Maiúscula ou minúscula tanto faz."; };
+    $("#rfCode").oninput = prev; prev();
+    $("#rfName").oninput = () => { if (!$("#rfCode").dataset.touched) { $("#rfCode").value = norm(($("#rfName").value.split(" ")[0] || "")); prev(); } };
+    $("#rfCode").onkeydown = () => { $("#rfCode").dataset.touched = 1; };
+    $("#rfOk").onclick = async () => {
+      try { await api("/convites", {method: "POST", body: {name: $("#rfName").value, email: $("#rfEmail").value, code: $("#rfCode").value}}); }
+      catch { return; }
+      closeModal(); toast("✅ Indicador criado"); VIEWS.convites();
+    };
+  };
+  view.onclick = async e => {
+    const d = e.target.dataset; const r = rows.find(x => x.id == (d.cp || d.ls || d.z || d.ar || d.ra));
+    if (!r) return;
+    if (d.cp) { try { await navigator.clipboard.writeText(r.link); toast("Link copiado: " + r.link); } catch { prompt("Copie o link:", r.link); } return; }
+    if (d.ls) {
+      const x = await api(`/convites/${r.id}`);
+      const st = c => c.status === "aprobado" || c.ref_counted ? "✅ aprovado" : c.status === "pendiente" ? "⏳ aguardando" : esc(c.status);
+      modal(`<h2>Indicados por ${esc(r.name)} <span class="muted">(${esc(r.code)})</span></h2>
+        <p class="muted">${x.items.length} cadastro(s) · ${r.total} aprovado(s) no total · ${r.points} ponto(s) atuais</p>
+        ${table([["#", (c) => x.items.indexOf(c) + 1], ["E-mail", c => esc(c.email)], ["Cadastro", c => fmtDay(c.created_at)], ["Situação", st]], x.items, "Ninguém se cadastrou com esse código ainda.")}
+        <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" onclick="closeModal()">Fechar</button></div>`);
+      return;
+    }
+    if (d.z && !confirm(`Zerar os pontos de ${r.name}? Hoje: ${r.points} ponto(s).\n(Use depois de pagar. O total de aprovados continua guardado.)`)) return;
+    if (d.ar && !confirm(`Arquivar ${r.name}? O código ${r.code} e o link param de funcionar. Os números ficam guardados.`)) return;
+    await api(`/convites/${r.id}`, {method: "POST", body: {action: d.z ? "zerar" : d.ar ? "arquivar" : "reativar"}});
+    toast("OK"); VIEWS.convites();
+  };
+};
+
 VIEWS.seguranca = async () => {
   const d = await api("/security");
   view.innerHTML = `<div class="head"><div><h1>🔒 Segurança</h1><p class="muted">Senha do painel, bloqueio de quem erra a senha e alertas por e-mail.</p></div></div>

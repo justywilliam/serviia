@@ -190,3 +190,41 @@ def test_login_lockout_and_password_change(home_mode):
     assert r.status_code == 200
     db.set_setting("login_fails", {})
     assert c.post("/api/login", json={"username": "adm", "password": "Nova#Senha2026"}).status_code == 200
+
+
+def test_invites_and_points(home_mode):
+    from starlette.testclient import TestClient
+    from app import auth
+    from app.main import app
+    if not db.one("SELECT id FROM users WHERE username='adm2'"):
+        db.insert("users", {"username": "adm2", "password_hash": auth.hash_password("Adm#Senha2026"), "role": "admin",
+                            "active": 1, "created_at": db.now_iso()})
+    db.set_setting("login_fails", {})
+    a = TestClient(app)
+    assert a.post("/api/login", json={"username": "adm2", "password": "Adm#Senha2026"}).status_code == 200
+    assert a.post("/api/convites", json={"name": "Anderson Silva", "email": "and@x.com", "code": "anderson10"}).status_code == 200
+    assert a.post("/api/convites", json={"name": "Outro", "code": "ANDERSON10"}).status_code == 409
+    rid = a.get("/api/convites").json()["items"][0]["id"]
+    # link guarda o código e abre o cadastro
+    c = TestClient(app)
+    r = c.get("/invite/Anderson10", follow_redirects=False)
+    assert r.status_code == 303 and "registro=1" in r.headers["location"] and "sh_ref=ANDERSON10" in r.headers["set-cookie"]
+    base = {"nombre": "Cliente Teste", "telefono": "+34600000001", "password": "Cliente#2026"}
+    r = c.post("/api/c/register", json={**base, "email": "c1@x.com", "codigo": "naoexiste"})
+    assert r.status_code == 400 and r.json()["error"] == "codigo_invalido"
+    assert TestClient(app).post("/api/c/register", json={**base, "email": "c1@x.com", "codigo": "anderson10"}).status_code == 200
+    assert TestClient(app).post("/api/c/register", json={**base, "email": "c2@x.com"}).status_code == 200   # sem código
+    cid = db.one("SELECT id FROM clients WHERE email='c1@x.com'")["id"]
+    a.patch(f"/api/clients/{cid}", json={"status": "aprobado", "months": 1})
+    a.patch(f"/api/clients/{cid}", json={"status": "aprobado", "months": 1, "renew": True})   # renovar não conta de novo
+    ref = db.one("SELECT * FROM referrers WHERE id=?", (rid,))
+    assert (ref["points"], ref["total"]) == (1, 1)
+    a.post(f"/api/convites/{rid}", json={"action": "zerar"})
+    ref = db.one("SELECT * FROM referrers WHERE id=?", (rid,))
+    assert (ref["points"], ref["total"]) == (0, 1)
+    lst = a.get(f"/api/convites/{rid}").json()
+    assert [x["email"] for x in lst["items"]] == ["c1@x.com"] and lst["referrer"]["cadastros"] == 1
+    a.post(f"/api/convites/{rid}", json={"action": "arquivar"})
+    r = TestClient(app).post("/api/c/register", json={**base, "email": "c3@x.com", "codigo": "ANDERSON10"})
+    assert r.status_code == 400
+    assert "Anderson" in str(a.get("/api/clients").json())
