@@ -362,3 +362,8 @@ details p { color: var(--muted); margin: 10px 0 0; }
 .cta-btn { background: linear-gradient(135deg, var(--teal), var(--teal-2)) !important; color: #fff !important; font-weight: 800; text-decoration: none !important; display: block; width: 100%; text-align: center; font-size: 16.5px; padding: 13px 16px; }
 .reg-note { margin: 0 0 4px; padding: 10px 12px; background: #fff7e6; border: 1px solid #f3dca6; border-radius: 10px; color: #6b4e10; font-size: 14px; line-height: 1.4; }
 @media (max-width: 600px) { .cta-q { font-size: 17px; } .cta-price { padding: 14px; } }
+
+/* texto de SEO (busca do Google) — discreto, no fim da página */
+.seo h2 { font-size: 22px; }
+.seo p { color: var(--navy-2); font-size: 15px; line-height: 1.6; margin: 0 0 12px; }
+.seo b { font-weight: 600; }
