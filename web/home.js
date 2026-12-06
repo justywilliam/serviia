@@ -149,7 +149,7 @@ function card(o) {
       </div>
       <div class="price">${o.price ? `<div class="v">${o.price.toLocaleString("es-ES")} €</div><div class="u">${o.rental_term === "temporada" ? "por mês · temporada" : "por mês"}</div>` : `<div class="none">preço<br>não informado</div>`}</div>
     </div>
-    ${(o.images || []).length ? `<div style="display:grid;grid-template-columns:repeat(${Math.min(2, o.images.length)},1fr);gap:6px;margin:8px 0">${o.images.slice(0, 2).map(u => `<a href="${esc(u)}" target="_blank"><img src="${esc(u)}" loading="lazy" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block" onerror="this.parentNode.remove()"></a>`).join("")}</div>` : ""}
+    ${(o.images || []).length ? `<div style="display:grid;grid-template-columns:repeat(${Math.min(2, o.images.length)},1fr);gap:6px;margin:8px 0">${o.images.slice(0, 2).map(u => `<img src="${esc(u)}" loading="lazy" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block" onerror="this.remove()">`).join("")}</div>` : ""}
     ${o.status === "revisao" ? `<div class="nophone" style="margin:6px 0">⚠️ Em revisão: o anúncio saiu do ar no site de origem (alugado ou retirado)</div>` : ""}
     <div class="c-text ${long ? "long" : ""}" id="t${o.id}">${esc(o.text)}</div>
     ${long ? `<a class="more" data-more="${o.id}">Ver texto completo ▾</a>` : ""}

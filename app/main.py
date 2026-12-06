@@ -55,16 +55,31 @@ async def lifespan(app):
     ENGINE.shutdown()
 
 
+def _page(name):
+    """Página com ?v=<data do arquivo> nos .js/.css: depois de cada atualização o navegador pega a versão nova
+    (sem isso, o celular/computador do cliente continuava com o arquivo antigo guardado)."""
+    import re
+    from starlette.responses import HTMLResponse
+    html = (WEB / name).read_text(encoding="utf-8")
+
+    def ver(m):
+        f = WEB / m.group(2)
+        v = int(f.stat().st_mtime) if f.exists() else 0
+        return f'{m.group(1)}/static/{m.group(2)}?v={v}"'
+    html = re.sub(r'(src="|href=")/static/([\w./-]+\.(?:js|css))"', ver, html)
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+
+
 async def index(request):
-    return FileResponse(WEB / "index.html")
+    return _page("index.html")
 
 
 async def home(request):
-    return FileResponse(WEB / "home.html")
+    return _page("home.html")
 
 
 async def cliente(request):
-    return FileResponse(WEB / "cliente.html")
+    return _page("cliente.html")
 
 
 def _media_dir():
