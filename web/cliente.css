@@ -351,3 +351,5 @@ details p { color: var(--muted); margin: 10px 0 0; }
 .ph-illus img { cursor: default; }
 .ph img.ph-logo { position: absolute; right: auto; bottom: auto; left: 50%; top: 50%; width: 60%; height: auto; transform: translate(-50%, -50%);
   opacity: .9; pointer-events: none; object-fit: contain; }
+.foot-support { justify-content: center; gap: 6px; font-weight: 600; }
+.foot-support a { color: var(--teal, #0d9488); text-decoration: none; }
