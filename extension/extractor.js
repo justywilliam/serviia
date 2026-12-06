@@ -414,6 +414,8 @@
       if (f) { await waitHuman(f.contentDocument, f); f.remove(); }
       return [];
     }
+    // limite de tempo por página: um grupo enorme não pode travar o robô (o resto fica para a próxima rodada)
+    const deadline = Date.now() + (opts.max_minutes || 20) * 60000;
     for (let i = 0; i <= maxRounds; i++) {
       expand(document);
       await sleep(rnd(800, 1400));
@@ -432,6 +434,7 @@
         if (!prev || (!prev.platform_id && it.platform_id) || (!prev.published && it.published)) all.set(k, it);
       }
       if (window.__serviiaStop) break;          // Pausar/Parar: entrega o que já leu
+      if (Date.now() > deadline) break;         // passou do tempo: entrega o que já leu
       if (cutoff && oldStreak >= 5) break;      // passou dos dias pedidos (5 posts velhos seguidos)
       if (knownStop && knownStreak >= knownStop) break;   // daqui pra baixo já foi lido nas rodadas anteriores
       if (i >= maxRounds) break;
