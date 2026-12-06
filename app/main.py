@@ -51,6 +51,9 @@ async def lifespan(app):
     if config.IS_HOME:
         from . import home_recover
         home_recover.start()
+        import threading
+        from . import media
+        threading.Thread(target=media.shrink_all, daemon=True).start()   # fotos antigas mais leves (uma vez)
     yield
     ENGINE.shutdown()
 

@@ -575,6 +575,9 @@ function badge(o) {
 const prettyTel = p => { const d = (p || "").replace(/[^\d+]/g, ""); const m = d.match(/^\+34(\d{3})(\d{3})(\d{3})$/); return m ? `${m[1]} ${m[2]} ${m[3]}` : d; };
 function photos(o) {
   const imgs = (o.images || []).slice(0, 2);
+  // imagem da cidade (com a logo SERVIA Home): uma só, sem setinhas; embaixo a frase de pedir as fotos ao proprietário
+  if (o.illus && imgs.length) return `<div class="ph ph-illus"><img class="on" src="${esc(imgs[0])}" loading="lazy" alt="${esc(o.ciudad || "")}" draggable="false"></div>
+    <div class="ph-note">${esc(t("foto_sin"))}</div>`;
   if (!imgs.length) return `<div class="ph-empty">?</div><div class="ph-note">${esc(t(o.third_party ? "foto_sin_ter" : "foto_sin"))}</div>`;
   // uma foto por vez, no mesmo quadro; as setinhas (ou tocar na foto) passam para a próxima
   const nav = imgs.length > 1 ? `<button type="button" class="ph-prev" data-ph="-1" aria-label="Anterior">‹</button>

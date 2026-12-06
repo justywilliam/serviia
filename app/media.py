@@ -53,6 +53,45 @@ def _looks_blank(data):
         return False
 
 
+MAX_SIDE = 800
+
+
+def shrink(data, fmt="JPEG"):
+    """Foto mais leve para o site: no máximo 800 px no lado maior, JPEG qualidade 80."""
+    try:
+        from io import BytesIO
+        from PIL import Image
+        im = Image.open(BytesIO(data))
+        im = im.convert("RGB")
+        im.thumbnail((MAX_SIDE, MAX_SIDE))
+        out = BytesIO()
+        if fmt == "WEBP":
+            im.save(out, "WEBP", quality=80)
+        else:
+            im.save(out, "JPEG", quality=80, optimize=True, progressive=True)
+        return out.getvalue()
+    except Exception:
+        return data
+
+
+def shrink_all():
+    """Uma vez: deixa leves as fotos já baixadas (mesmo nome de arquivo, o banco não muda)."""
+    if db.get_setting("media_shrink_v1"):
+        return
+    n = 0
+    for f in sorted(MEDIA.glob("*")) if MEDIA.exists() else []:
+        try:
+            if f.stat().st_size < 150 * 1024 or f.suffix.lower() == ".png":
+                continue
+            data = shrink(f.read_bytes(), "WEBP" if f.suffix.lower() == ".webp" else "JPEG")
+            if len(data) < f.stat().st_size:
+                f.write_bytes(data)
+                n += 1
+        except Exception:
+            pass
+    db.set_setting("media_shrink_v1", n or 1)
+
+
 def _work(oid, urls, want=2):
     import hashlib
     MEDIA.mkdir(parents=True, exist_ok=True)
@@ -60,8 +99,7 @@ def _work(oid, urls, want=2):
     for u in urls[:8]:
         if len(saved) >= want:
             break
-        ext = ".webp" if ".webp" in u.lower() else ".png" if ".png" in u.lower() else ".jpg"
-        name = f"{oid}_{len(saved)}{ext}"
+        name = f"{oid}_{len(saved)}.jpg"
         if not _download(u, MEDIA / name):
             continue
         data = (MEDIA / name).read_bytes()
@@ -70,6 +108,7 @@ def _work(oid, urls, want=2):
             (MEDIA / name).unlink(missing_ok=True)
             continue
         hashes.add(hsh)
+        (MEDIA / name).write_bytes(shrink(data))
         saved.append(f"/media/{name}")
     db.update("opportunities", oid, {"images": saved})
     if urls and not saved:
